@@ -56,7 +56,7 @@ build_from_source() {
     exit 1
   fi
   echo "$bin: building from source with cargo…" >&2
-  cd "$root" && exec cargo build --release --locked
+  cd "$root" && exec cargo build --release --locked --target-dir "$root/target"
 }
 
 # A miss: nothing suspicious, just nothing to download.

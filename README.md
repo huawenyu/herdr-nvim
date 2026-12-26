@@ -273,8 +273,9 @@ Press your toggle key in any tab:
 
 Inside the sidebar, `:q` on the last window detaches the client instead of
 quitting the daemon (`:detach` and `:HerdrDetach` do the same — `:HerdrDetach`
-is only defined inside a sidebar daemon); `:qa` quits
-the daemon itself, like in any Neovim, and the next toggle starts a new one.
+is only defined inside a sidebar daemon). To abandon the current Neovim
+instance, use `:qa` (save or discard unsaved buffers first): it quits the
+daemon, so the next toggle starts fresh and captures the agent's output.
 
 Daemons run in their own session (`setsid`), so they survive Herdr restarts.
 Herdr restores the sidebar's slot as a plain shell after a restart; press the
@@ -311,8 +312,9 @@ unique `0600` temporary `.md` file, prints its path, and opens it in the tab's
 Neovim sidebar. The file is never executed and remains after Neovim closes.
 
 `prefix+e` uses the same capture when the tab has no file-backed Neovim
-instance: the agent's recent output opens in the new/empty Neovim. If a file
-buffer already exists, `prefix+e` keeps its normal toggle/focus/hide behavior.
+instance: the agent's recent output opens in the new/empty Neovim. Any normal
+file buffer, listed or unlisted, counts as an existing instance and keeps the
+normal toggle/focus/hide behavior.
 
 ### Ctrl-click a file link
 

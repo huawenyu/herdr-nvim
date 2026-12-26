@@ -527,7 +527,7 @@ fn modified_count(cfg: &Config, socket: &Path) -> Option<usize> {
     .and_then(|s| s.trim().parse().ok())
 }
 
-/// True when the daemon has a listed normal file buffer.
+/// True when the daemon has a normal file buffer, listed or not.
 ///
 /// `Some(false)` also covers a dead daemon (no socket), which means there is
 /// no file-backed instance to preserve. `None` means the daemon answered but
@@ -536,7 +536,7 @@ pub fn has_file_buffers(cfg: &Config, socket: &Path) -> Option<bool> {
     if !socket_ok(socket) {
         return Some(false);
     }
-    let expr = r#"len(filter(getbufinfo({'buflisted':1}), 'getbufvar(v:val.bufnr, "&buftype") == "" && !empty(bufname(v:val.bufnr))'))"#;
+    let expr = r#"len(filter(getbufinfo(), 'getbufvar(v:val.bufnr, "&buftype") == "" && !empty(bufname(v:val.bufnr))'))"#;
     match remote_expr(cfg, socket, expr)?.trim() {
         "0" => Some(false),
         "1" => Some(true),

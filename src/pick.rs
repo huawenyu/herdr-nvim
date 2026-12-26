@@ -90,6 +90,19 @@ fn choose_target(host: &Host, agents: &[AgentInfo], explicit: Option<&str>, json
     }
 }
 
+/// The agent pane a capture should read: the focused agent, else the tab's
+/// agent, else the workspace's lone agent. `None` when no agent is available
+/// or several are ambiguous.
+pub(crate) fn target_for_capture(host: &Host) -> Result<Option<String>> {
+    let agents = host.herdr.agents()?;
+    // `json = true` makes ambiguous agent sets a `NeedsPick` result instead
+    // of silently choosing one; capture should never guess.
+    Ok(match choose_target(host, &agents, None, true) {
+        Target::Pane(candidate) => Some(candidate.pane_id),
+        _ => None,
+    })
+}
+
 /// Session log text for the pane's agent, if Herdr tracks one.
 fn session_text(info: &PaneInfo, cwd: &Path) -> (String, String) {
     let Some(session) = &info.agent_session else {
@@ -448,6 +461,45 @@ mod tests {
             "scrape layer lost outside a repo: {:?}",
             out.iter().map(|c| &c.path).collect::<Vec<_>>()
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn gather_merges_session_touches_and_pane_mentions() {
+        let dir =
+            std::env::temp_dir().join(format!("herdr-nvim-gather-merge-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let touched = dir.join("touched.txt");
+        let mentioned = dir.join("mentioned.txt");
+        fs::write(&touched, "touched\n").unwrap();
+        fs::write(&mentioned, "mentioned\n").unwrap();
+
+        let session = serde_json::json!({
+            "timestamp": "2026-01-01T00:00:00.000Z",
+            "message": {
+                "role": "assistant",
+                "content": [{
+                    "type": "tool_use",
+                    "name": "Read",
+                    "input": {"file_path": touched.to_string_lossy()},
+                }],
+            },
+        })
+        .to_string();
+        let scrape = format!("see {} for details", mentioned.display());
+        let out = gather("claude", &session, &scrape, &dir);
+
+        let touched = out
+            .iter()
+            .find(|c| c.path.ends_with("touched.txt"))
+            .expect("session-touched file missing");
+        assert!(touched.session);
+        let mentioned = out
+            .iter()
+            .find(|c| c.path.ends_with("mentioned.txt"))
+            .expect("pane-mentioned file missing");
+        assert!(mentioned.session);
         let _ = fs::remove_dir_all(&dir);
     }
 

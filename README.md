@@ -10,8 +10,9 @@ Neovim integration for [Herdr](https://herdr.dev).
   stops the daemons of closed tabs automatically (saving unsaved buffers
   first).
 - **Fuzzy file picker.** `prefix+f` opens on the files your agent touched
-  this session (newest first, with diff stats); type to fuzzy-search the
-  whole repo; `⏎` opens the file in the sidebar at the right line.
+  this session plus files mentioned in the pane's recent output (newest
+  first, with diff stats); type to fuzzy-search the whole repo; `⏎` opens
+  the file in the sidebar at the right line.
 - **Ask the agent about the code you are looking at.** Select lines (or just
   sit on one), `<leader>ac`, type a message, `⌃s` — it goes straight to any
   agent in the workspace (Claude Code, Codex, pi, OpenCode, …) with
@@ -101,7 +102,10 @@ straight away. `:checkhealth herdr-nvim` tells you when they are missing.
 
 `prefix+e` hides the sidebar only when you are already in it; pressed from
 anywhere else it takes you there. So it is one key for the whole round trip:
-ask an agent, land in its pane, `prefix+e` back to the code.
+ask an agent, land in its pane, `prefix+e` back to the code. If the tab has no
+file-backed Neovim instance, the first toggle captures the coding agent's
+recent output to a temporary Markdown file and opens it; an existing file
+buffer keeps the original toggle behavior.
 
 To do it yourself instead: Herdr's built-in `edit_scrollback` action uses
 `prefix+e` by default (it opens the pane's scrollback in `$EDITOR`, which
@@ -140,6 +144,7 @@ herdr plugin action invoke open   --plugin herdr-nvim   # open or focus
 herdr plugin action invoke close  --plugin herdr-nvim   # hide, keep daemon
 herdr plugin action invoke edit   --plugin herdr-nvim   # open the selected file:line
 herdr plugin action invoke pick-file --plugin herdr-nvim # file picker
+herdr plugin action invoke capture --plugin herdr-nvim  # capture pane to temp Markdown
 herdr plugin action invoke gc     --plugin herdr-nvim   # stop orphaned daemons
 ```
 
@@ -282,11 +287,12 @@ the process running in it) before ever closing one.
 `prefix+f` (or `:HerdrPickFile` / `<leader>af` inside the sidebar) pops a
 fuzzy picker in the sidebar:
 
-- **No query:** the files touched this session, newest first. It mines the
+- **No query:** files touched this session plus files mentioned in the
+  target pane's recent output, newest session touches first. It mines the
   agent's session log (Claude Code and pi are understood, including Claude
-  subagent logs) and adds uncommitted git changes; for agents Herdr does not
-  track, it scrapes recent pane output instead. The cursor starts on the
-  newest file, so `⏎` opens it with no typing.
+  subagent logs), adds uncommitted git changes, and merges path-shaped tokens
+  from recent pane output (deduped against the other sources). The cursor
+  starts on the newest file, so `⏎` opens it with no typing.
 - **Typing:** fuzzy matches across the whole repo (`git ls-files`, honouring
   `.gitignore`), ranked best first.
 
@@ -296,6 +302,17 @@ ago the file was touched. Files outside the repo (a plan file, say) are
 listed after the in-repo ones. The agent is the focused pane if it is one,
 else the agent sharing the tab, else the workspace's lone agent; with several
 candidates `:HerdrPickFile` asks which.
+
+### Capture pane to Markdown
+
+`herdr-nvim capture [--target <pane_id>] [--lines <N>]`, or the `capture`
+Herdr action, writes the target pane's recent `recent_unwrapped` output to a
+unique `0600` temporary `.md` file, prints its path, and opens it in the tab's
+Neovim sidebar. The file is never executed and remains after Neovim closes.
+
+`prefix+e` uses the same capture when the tab has no file-backed Neovim
+instance: the agent's recent output opens in the new/empty Neovim. If a file
+buffer already exists, `prefix+e` keeps its normal toggle/focus/hide behavior.
 
 ### Ctrl-click a file link
 
@@ -335,8 +352,9 @@ cp config.env.example "$(herdr plugin config-dir herdr-nvim)/config.env"
 | `HERDR_NVIM_GRACE_MS` | `1500` | Wait between `:qall` → `:qall!` → SIGTERM → SIGKILL |
 | `HERDR_NVIM_MAX_SNIPPET_LINES` | `80` | Code lines included per annotation |
 | `HERDR_NVIM_LOCK_TIMEOUT_MS` | `3000` | How long commands wait for the state lock |
-| `HERDR_NVIM_PICKER_SCAN_LINES` | `300` | Pane lines scanned for paths when there is no session log |
-| `HERDR_NVIM_PICKER_MAX_FILES` | `20` | Session files shown before you type |
+| `HERDR_NVIM_PICKER_SCAN_LINES` | `300` | Pane lines scanned for mentioned paths |
+| `HERDR_NVIM_PICKER_MAX_FILES` | `20` | Session/pane-mentioned files shown before you type |
+| `HERDR_NVIM_CAPTURE_LINES` | `1000` | Recent pane lines captured to the temp Markdown file |
 
 Environment variables with the same names override the file **when you run the
 binary yourself**. They do not reach a Herdr keybinding: `plugin action invoke`
@@ -477,7 +495,7 @@ above.
 | `<leader>as` | paste all comments into the agent's input |
 | `<leader>aS` | send all comments to the agent (auto-submits) |
 | `]n` / `[n` | jump to the next / previous comment |
-| `<leader>af` | file picker (files the agent touched, then the whole repo) |
+| `<leader>af` | file picker (session touches + pane-mentioned files, then the whole repo) |
 
 Commands: `:HerdrAnnotate` (accepts a range), `:HerdrAnnotations`,
 `:HerdrPaste[!]`, `:HerdrSend[!]`, `:HerdrPreview`, `:HerdrNext`, `:HerdrPrev`,

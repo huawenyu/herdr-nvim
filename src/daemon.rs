@@ -527,6 +527,23 @@ fn modified_count(cfg: &Config, socket: &Path) -> Option<usize> {
     .and_then(|s| s.trim().parse().ok())
 }
 
+/// True when the daemon has a listed normal file buffer.
+///
+/// `Some(false)` also covers a dead daemon (no socket), which means there is
+/// no file-backed instance to preserve. `None` means the daemon answered but
+/// the state could not be determined; callers should keep the old behavior.
+pub fn has_file_buffers(cfg: &Config, socket: &Path) -> Option<bool> {
+    if !socket_ok(socket) {
+        return Some(false);
+    }
+    let expr = r#"len(filter(getbufinfo({'buflisted':1}), 'getbufvar(v:val.bufnr, "&buftype") == "" && !empty(bufname(v:val.bufnr))'))"#;
+    match remote_expr(cfg, socket, expr)?.trim() {
+        "0" => Some(false),
+        "1" => Some(true),
+        _ => None,
+    }
+}
+
 fn wait_dead(pid: u32, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {

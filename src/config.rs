@@ -25,6 +25,7 @@ pub struct Config {
     pub save_on_close: bool,
     pub picker_scan_lines: u32,
     pub picker_max_files: u32,
+    pub capture_lines: u32,
     pub lock_timeout_ms: u64,
 }
 
@@ -40,6 +41,7 @@ impl Default for Config {
             save_on_close: true,
             picker_scan_lines: 300,
             picker_max_files: 20,
+            capture_lines: 1000,
             lock_timeout_ms: 3000,
         }
     }
@@ -94,6 +96,9 @@ impl Config {
         }
         if let Some(n) = get("HERDR_NVIM_PICKER_MAX_FILES").and_then(|v| v.parse::<u32>().ok()) {
             cfg.picker_max_files = n.clamp(1, 200);
+        }
+        if let Some(n) = get("HERDR_NVIM_CAPTURE_LINES").and_then(|v| v.parse::<u32>().ok()) {
+            cfg.capture_lines = n.clamp(20, 10_000);
         }
         if let Some(ms) = get("HERDR_NVIM_LOCK_TIMEOUT_MS") {
             if let Ok(ms) = ms.parse::<u64>() {
@@ -255,6 +260,7 @@ mod tests {
         let cfg = Config::from_values(&HashMap::new());
         assert_eq!(cfg.side, Side::Right);
         assert_eq!(cfg.picker_scan_lines, 300);
+        assert_eq!(cfg.capture_lines, 1000);
         assert_eq!(cfg.nvim, "nvim");
         assert!(cfg.save_on_close);
         assert!((cfg.width - 0.45).abs() < f64::EPSILON);

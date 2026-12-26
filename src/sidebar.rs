@@ -584,20 +584,16 @@ fn find_parent_split(node: &Value, pane_id: &str, path: Vec<bool>) -> Option<Par
     find_parent_split(second, pane_id, second_path)
 }
 
-pub fn toggle() -> Result<i32> {
-    let host = Host::new()?;
-    let recovered = recover_all(&host.herdr, &host.session)?;
-    if recovered.tabs.contains(&host.tab_id) {
-        println!("restored the sidebar layout of {}", host.tab_id);
-        return Ok(0);
-    }
-    if recovered.parking_tabs.contains(&host.tab_id) {
-        println!(
-            "tab {} was a temporary parking tab; its panes are back in their tab",
-            host.tab_id
-        );
-        return Ok(0);
-    }
+fn has_file_backed_instance(host: &Host) -> Result<bool> {
+    let Some(record) = host.record()? else {
+        return Ok(false);
+    };
+    // Unknown state must preserve the old behavior rather than risk replacing
+    // a file-backed Neovim instance.
+    Ok(daemon::has_file_buffers(&host.cfg, &record.socket).unwrap_or(true))
+}
+
+fn toggle_existing(host: &Host) -> Result<i32> {
     if let Some(pane) = host.existing_sidebar()? {
         // Hide it only when you are already in it. Reaching for the sidebar key
         // from an agent's pane means "take me to Neovim", and closing it there
@@ -620,6 +616,51 @@ pub fn toggle() -> Result<i32> {
         println!("opened Neovim sidebar {pane}");
     }
     Ok(0)
+}
+
+pub fn toggle() -> Result<i32> {
+    let host = Host::new()?;
+    let recovered = recover_all(&host.herdr, &host.session)?;
+    if recovered.tabs.contains(&host.tab_id) {
+        println!("restored the sidebar layout of {}", host.tab_id);
+        return Ok(0);
+    }
+    if recovered.parking_tabs.contains(&host.tab_id) {
+        println!(
+            "tab {} was a temporary parking tab; its panes are back in their tab",
+            host.tab_id
+        );
+        return Ok(0);
+    }
+
+    if has_file_backed_instance(&host)? {
+        return toggle_existing(&host);
+    }
+
+    match crate::capture::capture_agent_to_temp(&host) {
+        Ok(Some(path)) => {
+            println!("captured agent output: {}", path.display());
+            if let Err(err) = crate::edit::edit(&[path.to_string_lossy().into_owned()]) {
+                eprintln!("herdr-nvim: could not open capture: {err:#}");
+                host.herdr
+                    .notify("herdr-nvim", "capture could not be opened");
+                let _ = host.ensure_open(true);
+                return Ok(0);
+            }
+            Ok(0)
+        }
+        Ok(None) => {
+            host.herdr
+                .notify("herdr-nvim", "no unique coding agent; opened Neovim");
+            toggle_existing(&host)
+        }
+        Err(err) => {
+            eprintln!("herdr-nvim: capture failed: {err:#}");
+            host.herdr
+                .notify("herdr-nvim", "capture failed; opened Neovim");
+            toggle_existing(&host)
+        }
+    }
 }
 
 pub fn open() -> Result<i32> {

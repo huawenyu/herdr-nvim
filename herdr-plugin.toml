@@ -55,6 +55,13 @@ description = "Fuzzy-pick a file the agent touched this session (or any repo fil
 contexts = ["pane"]
 command = ["./target/release/herdr-nvim", "pick-file"]
 
+[[actions]]
+id = "capture"
+title = "Capture pane to Markdown"
+description = "Save recent pane output to a temporary Markdown file and open it in Neovim."
+contexts = ["pane"]
+command = ["./target/release/herdr-nvim", "capture"]
+
 # A manifest cannot declare keybindings -- those live in the user's own
 # config.toml -- so this offers to write them. It backs the file up first and
 # refuses a key that is already bound to something else.

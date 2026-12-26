@@ -30,15 +30,16 @@ pub(crate) struct Candidate {
     /// diff stat -- it is never dropped.
     pub is_edit: bool,
     pub newly_created: bool,
-    /// True iff this path was actually touched (read or edited) during the
-    /// session, or is a currently-dirty git file. Repo-wide entries added
-    /// only to widen search (see `repo_files`) are `false`. The picker's
-    /// default (empty-query) view shows only `session: true` entries; typing
-    /// a query searches every entry, session or not.
+    /// True iff this path was touched (read or edited) during the session, is a
+    /// currently-dirty git file, or was mentioned in the target pane's recent
+    /// output. Repo-wide entries added only to widen search (see `repo_files`)
+    /// are `false`. The picker's default (empty-query) view shows only
+    /// `session: true` entries; typing a query searches every entry, session
+    /// or not.
     pub session: bool,
     /// Unix timestamp of the most recent touch (read OR edit) of this path,
     /// when known. Drives the list's recency ordering. `None` for entries
-    /// with no known timestamp (e.g. scrape-fallback candidates); those sort
+    /// with no known timestamp (e.g. pane-mentioned candidates); those sort
     /// after every timestamped entry.
     pub touched_unix: Option<u64>,
     /// Combined (added, removed) line counts from `git diff --numstat` for
@@ -122,31 +123,29 @@ pub(crate) fn build_candidates(input: BuildInput) -> Vec<Candidate> {
         });
     }
 
-    // Scrape fallback: only used when session mining produced nothing at
-    // all (no agent_session tracked, or the tracked agent has no parser) --
-    // otherwise the touches above are strictly better data.
-    if input.mined_touches.is_empty() {
-        let mut seen: HashSet<String> = HashSet::new();
-        for scraped in input.scraped_mentioned {
-            if !seen.insert(scraped.path.clone()) {
-                continue;
-            }
-            out.push(Candidate {
-                path: scraped.path.clone(),
-                line: scraped.line,
-                is_edit: false,
-                newly_created: false,
-                session: true,
-                touched_unix: None,
-                diff_stat: None,
-            });
+    // Pane-mentioned paths: merge with session/git candidates, deduped. These
+    // are related to the target pane's recent output but have no touch
+    // timestamp, so they sort after timestamped session entries.
+    let mut present: HashSet<String> = out.iter().map(|c| c.path.clone()).collect();
+    for scraped in input.scraped_mentioned {
+        if !present.insert(scraped.path.clone()) {
+            continue;
         }
+        out.push(Candidate {
+            path: scraped.path.clone(),
+            line: scraped.line,
+            is_edit: false,
+            newly_created: false,
+            session: true,
+            touched_unix: None,
+            diff_stat: None,
+        });
     }
 
     // Repo-wide search pool: every worktree file not already represented as a
-    // session/git candidate, appended as a non-session entry. These are hidden
-    // from the default view (empty query) but reachable once the user types.
-    let mut present: HashSet<String> = out.iter().map(|c| c.path.clone()).collect();
+    // session/git/pane-mentioned candidate, appended as a non-session entry.
+    // These are hidden from the default view (empty query) but reachable once
+    // the user types.
     for path in input.repo_files {
         if present.insert(path.clone()) {
             out.push(Candidate {
@@ -326,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn scrape_fallback_used_only_when_no_mined_data_at_all() {
+    fn scraped_mentions_are_included_without_mined_data() {
         use crate::extract::ScrapedPath;
         let scraped = [ScrapedPath {
             path: "/repo/scraped.rs".into(),
@@ -425,20 +424,81 @@ mod tests {
     }
 
     #[test]
-    fn scrape_fallback_is_not_used_when_any_touch_exists() {
+    fn scraped_mentions_merge_with_mined_touches() {
         use crate::extract::ScrapedPath;
         let touches = [touch("/repo/a.rs", true, Some(5))];
         let scraped = [ScrapedPath {
-            path: "/repo/scraped.rs".into(),
-            line: None,
+            path: "/repo/mentioned.rs".into(),
+            line: Some(7),
         }];
         let dirty = HashSet::from(["/repo/a.rs".to_owned()]);
         let committed = HashSet::new();
         let mut input = base_input(&touches, &dirty, &committed, &always_true);
         input.scraped_mentioned = &scraped;
         let out = build_candidates(input);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].path, "/repo/a.rs");
+        assert_eq!(out.len(), 2);
+        let mentioned = out
+            .iter()
+            .find(|c| c.path == "/repo/mentioned.rs")
+            .expect("pane-mentioned file missing");
+        assert!(mentioned.session);
+        assert_eq!(mentioned.line, Some(7));
+        assert!(!mentioned.is_edit);
+    }
+
+    #[test]
+    fn scraped_mentions_dedupe_against_mined_touches() {
+        use crate::extract::ScrapedPath;
+        let touches = [touch("/repo/a.rs", true, Some(5))];
+        let scraped = [ScrapedPath {
+            path: "/repo/a.rs".into(),
+            line: Some(3),
+        }];
+        let dirty = HashSet::from(["/repo/a.rs".to_owned()]);
+        let committed = HashSet::new();
+        let mut input = base_input(&touches, &dirty, &committed, &always_true);
+        input.scraped_mentioned = &scraped;
+        let out = build_candidates(input);
+        assert_eq!(out.len(), 1, "scraped path duplicated a mined touch");
+        assert!(out[0].session);
+    }
+
+    #[test]
+    fn scraped_mentions_take_precedence_over_repo_files() {
+        use crate::extract::ScrapedPath;
+        let scraped = [ScrapedPath {
+            path: "/repo/mentioned.rs".into(),
+            line: None,
+        }];
+        let repo_files = [
+            "/repo/mentioned.rs".to_owned(),
+            "/repo/repo-only.rs".to_owned(),
+        ];
+        let mut input = BuildInput {
+            mined_touches: &[],
+            first_op_unix: None,
+            git_dirty: &HashSet::new(),
+            git_committed_in_session: &HashSet::new(),
+            in_git_worktree: &always_true,
+            git_mtime_unix: &no_mtime,
+            diff_stats: empty_diff_stats(),
+            scraped_mentioned: &scraped,
+            repo_files: &[],
+            exists: &always_true,
+        };
+        input.repo_files = &repo_files;
+        let out = build_candidates(input);
+        assert_eq!(out.len(), 2);
+        let mentioned = out
+            .iter()
+            .find(|c| c.path == "/repo/mentioned.rs")
+            .expect("pane-mentioned file missing");
+        assert!(mentioned.session);
+        let repo_only = out
+            .iter()
+            .find(|c| c.path == "/repo/repo-only.rs")
+            .expect("repo-only file missing");
+        assert!(!repo_only.session);
     }
 
     #[test]

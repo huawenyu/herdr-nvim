@@ -6,9 +6,11 @@
 //! * `sidebar`                            — the pane command that attaches a UI client
 //! * `event` / `startup` / `gc`           — daemon lifecycle (tabs closing, restarts)
 //! * `ask` / `send` / `agents` / `title`    — called by the Lua plugin
+//! * `capture`                             — pane output to a temp Markdown file
 
 mod ask;
 mod candidates;
+mod capture;
 mod config;
 mod context;
 mod daemon;
@@ -37,6 +39,7 @@ const UI_COMMANDS: &[&str] = &[
     "close",
     "edit",
     "pick-file",
+    "capture",
     "sidebar",
     "event",
     "startup",
@@ -74,6 +77,7 @@ fn run(args: &[String]) -> Result<i32> {
         "close" => sidebar::close(),
         "edit" => edit::edit(rest),
         "pick-file" => pick::pick_file(rest),
+        "capture" => capture::capture(rest),
         "title" => sidebar::title(rest),
         "sidebar" => sidebar::run_sidebar(),
         "event" => daemon::handle_event(),
@@ -116,6 +120,9 @@ Sidebar (herdr actions):
   pick-file [--json] [--target T]
                       Fuzzy-pick a file the agent touched (or any repo file)
                       and open it in the sidebar; --json prints the list
+  capture [--target T] [--lines N]
+                      Save recent pane output to a temp Markdown file and
+                      open it in the sidebar; never executes it
   sidebar             Pane entrypoint: attach a UI client to the tab's daemon
 
 Daemons:

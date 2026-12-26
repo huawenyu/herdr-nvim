@@ -11,7 +11,7 @@ use std::path::{Component, Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 /// A file path discovered in agent output, with an optional 1-based line
-/// number. Used only for the scrape fallback layer (see
+/// number. Used for the pane-mentioned candidate layer (see
 /// candidates::build_candidates).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ScrapedPath {

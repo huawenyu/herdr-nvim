@@ -2,6 +2,7 @@
 //! in the tab's Neovim sidebar. The file is never executed.
 
 use crate::edit;
+use crate::herdr::PaneScroll;
 use crate::pick;
 use crate::sidebar::Host;
 use anyhow::{bail, Context, Result};
@@ -15,6 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 struct CaptureArgs {
     target: Option<String>,
     lines: Option<u32>,
+    app_history: Option<bool>,
 }
 
 fn parse_lines(value: &str) -> Result<u32> {
@@ -39,6 +41,8 @@ fn parse_args(args: &[String]) -> Result<CaptureArgs> {
                 let value = iter.next().context("--lines needs a value")?;
                 out.lines = Some(parse_lines(value)?);
             }
+            "--app-history" => out.app_history = Some(true),
+            "--no-app-history" => out.app_history = Some(false),
             other if other.starts_with("--target=") => {
                 out.target = Some(other["--target=".len()..].to_string());
             }
@@ -88,11 +92,42 @@ fn write_temp_markdown(content: &str) -> Result<PathBuf> {
     bail!("could not allocate a unique capture file")
 }
 
+/// Choose the read source and line budget. Without application-history
+/// collection, stay inside Herdr's host scrollback so the agent TUI is not
+/// driven to reveal older rows. Unknown scroll geometry falls back to the
+/// visible viewport, which cannot trigger history collection.
+fn read_plan(
+    configured: u32,
+    scroll: Option<PaneScroll>,
+    allow_app_history: bool,
+) -> (&'static str, u32) {
+    if allow_app_history {
+        ("recent_unwrapped", configured)
+    } else if scroll.is_some() {
+        (
+            "recent_unwrapped",
+            pick::effective_scan_lines(configured, scroll),
+        )
+    } else {
+        ("visible", configured)
+    }
+}
+
 /// Read `target` and write it to a temp Markdown file.
-pub(crate) fn capture_to_temp(host: &Host, target: &str, lines: u32) -> Result<PathBuf> {
+pub(crate) fn capture_to_temp(
+    host: &Host,
+    target: &str,
+    lines: u32,
+    allow_app_history: bool,
+) -> Result<PathBuf> {
+    let info = host
+        .herdr
+        .pane_get(target)?
+        .with_context(|| format!("pane {target} no longer exists"))?;
+    let (source, lines) = read_plan(lines, info.scroll, allow_app_history);
     let text = host
         .herdr
-        .pane_read(target, "recent_unwrapped", lines)
+        .pane_read(target, source, lines)
         .with_context(|| format!("cannot read pane {target}"))?;
     if text.trim().is_empty() {
         bail!("pane {target} has no capturable text");
@@ -105,16 +140,23 @@ pub(crate) fn capture_agent_to_temp(host: &Host) -> Result<Option<PathBuf>> {
     let Some(target) = pick::target_for_capture(host)? else {
         return Ok(None);
     };
-    capture_to_temp(host, &target, host.cfg.capture_lines).map(Some)
+    capture_to_temp(
+        host,
+        &target,
+        host.cfg.capture_lines,
+        host.cfg.capture_app_history,
+    )
+    .map(Some)
 }
 
-/// `herdr-nvim capture [--target <pane_id>] [--lines <N>]`
+/// `herdr-nvim capture [--target <pane_id>] [--lines <N>] [--app-history|--no-app-history]`
 pub fn capture(args: &[String]) -> Result<i32> {
     let opts = parse_args(args)?;
     let host = Host::new()?;
     let target = resolve_target(opts.target.as_deref(), host.ctx.pane_id.as_deref())?;
     let lines = opts.lines.unwrap_or(host.cfg.capture_lines);
-    let path = capture_to_temp(&host, &target, lines)?;
+    let allow_app_history = opts.app_history.unwrap_or(host.cfg.capture_app_history);
+    let path = capture_to_temp(&host, &target, lines, allow_app_history)?;
     println!("{}", path.display());
     edit::edit(&[path.to_string_lossy().into_owned()])?;
     Ok(0)
@@ -134,6 +176,7 @@ mod tests {
         let parsed = parse_args(&args).unwrap();
         assert_eq!(parsed.target.as_deref(), Some("w1:p2"));
         assert_eq!(parsed.lines, Some(50));
+        assert_eq!(parsed.app_history, None);
 
         let args: Vec<String> = ["--target=w1:p3", "--lines=20"]
             .iter()
@@ -142,9 +185,46 @@ mod tests {
         let parsed = parse_args(&args).unwrap();
         assert_eq!(parsed.target.as_deref(), Some("w1:p3"));
         assert_eq!(parsed.lines, Some(20));
+        assert_eq!(parsed.app_history, None);
 
+        assert_eq!(
+            parse_args(&["--app-history".into()]).unwrap().app_history,
+            Some(true)
+        );
+        assert_eq!(
+            parse_args(&["--no-app-history".into()])
+                .unwrap()
+                .app_history,
+            Some(false)
+        );
         assert!(parse_args(&["--lines".into(), "0".into()]).is_err());
         assert!(parse_args(&["--nope".into()]).is_err());
+    }
+
+    #[test]
+    fn read_plan_avoids_app_history_by_default() {
+        let scroll = PaneScroll {
+            viewport_rows: 59,
+            max_offset_from_bottom: 100,
+        };
+        assert_eq!(
+            read_plan(1000, Some(scroll), false),
+            ("recent_unwrapped", 159)
+        );
+        assert_eq!(
+            read_plan(1000, Some(scroll), true),
+            ("recent_unwrapped", 1000)
+        );
+        assert_eq!(read_plan(1000, None, false), ("visible", 1000));
+
+        let no_scrollback = PaneScroll {
+            viewport_rows: 0,
+            max_offset_from_bottom: 0,
+        };
+        assert_eq!(
+            read_plan(1000, Some(no_scrollback), false),
+            ("recent_unwrapped", 1)
+        );
     }
 
     #[test]

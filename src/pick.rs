@@ -56,11 +56,30 @@ enum Target {
 }
 
 /// The agent whose files we list: the focused pane if it is an agent, else
-/// the single agent sharing this tab, else the lone agent in the workspace.
+/// the single agent sharing this tab. Automatic selection never crosses tabs;
+/// an explicit `--target` may still name an agent elsewhere.
 fn choose_target(host: &Host, agents: &[AgentInfo], explicit: Option<&str>, json: bool) -> Target {
+    let tab_agents: Vec<AgentInfo> = if explicit.is_none() {
+        match host.ctx.tab_id.as_deref() {
+            Some(tab) => agents
+                .iter()
+                .filter(|agent| agent.tab_id == tab)
+                .cloned()
+                .collect(),
+            None => agents.to_vec(),
+        }
+    } else {
+        agents.to_vec()
+    };
+    let pool = if explicit.is_some() {
+        agents
+    } else {
+        tab_agents.as_slice()
+    };
+
     if explicit.is_none() {
         if let Some(pane) = &host.ctx.pane_id {
-            if let Some(agent) = agents.iter().find(|a| &a.pane_id == pane) {
+            if let Some(agent) = pool.iter().find(|a| &a.pane_id == pane) {
                 let list = send::candidates(
                     std::slice::from_ref(agent),
                     &crate::context::Context::default(),
@@ -73,7 +92,7 @@ fn choose_target(host: &Host, agents: &[AgentInfo], explicit: Option<&str>, json
             }
         }
     }
-    let list = send::candidates(agents, &host.ctx, None, &[]);
+    let list = send::candidates(pool, &host.ctx, None, &[]);
     match send::resolve_target(&list, explicit) {
         Resolution::Target(c) => Target::Pane(c),
         Resolution::Ambiguous(list) => {
@@ -90,9 +109,9 @@ fn choose_target(host: &Host, agents: &[AgentInfo], explicit: Option<&str>, json
     }
 }
 
-/// The agent pane a capture should read: the focused agent, else the tab's
-/// agent, else the workspace's lone agent. `None` when no agent is available
-/// or several are ambiguous.
+/// The agent pane a capture should read: the focused agent, else the single
+/// agent in this tab. `None` when no agent is available or several are
+/// ambiguous.
 pub(crate) fn target_for_capture(host: &Host) -> Result<Option<String>> {
     let agents = host.herdr.agents()?;
     // `json = true` makes ambiguous agent sets a `NeedsPick` result instead
@@ -121,7 +140,17 @@ fn session_text(info: &PaneInfo, cwd: &Path) -> (String, String) {
     }
 }
 
-fn gather(agent: &str, session_log: &str, scrape_text: &str, cwd: &Path) -> Vec<Candidate> {
+struct ScrapeSource<'a> {
+    text: &'a str,
+    cwd: &'a Path,
+}
+
+fn gather_with_scrapes(
+    agent: &str,
+    session_log: &str,
+    scrapes: &[ScrapeSource<'_>],
+    cwd: &Path,
+) -> Vec<Candidate> {
     let exists = |p: &Path| p.is_file();
     let exists_str = |p: &str| Path::new(p).is_file();
     let mined = sessions::mine_session(agent, session_log);
@@ -167,7 +196,10 @@ fn gather(agent: &str, session_log: &str, scrape_text: &str, cwd: &Path) -> Vec<
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_secs())
     };
-    let scraped = extract::extract(scrape_text, cwd, &exists);
+    let mut scraped = Vec::new();
+    for source in scrapes {
+        scraped.extend(extract::extract(source.text, source.cwd, &exists));
+    }
 
     let out = candidates::build_candidates(BuildInput {
         mined_touches: &mined.touches,
@@ -189,6 +221,19 @@ fn gather(agent: &str, session_log: &str, scrape_text: &str, cwd: &Path) -> Vec<
     let mut out = out;
     out.sort_by_key(|c| !Path::new(&c.path).starts_with(&tree));
     out
+}
+
+#[cfg(test)]
+fn gather(agent: &str, session_log: &str, scrape_text: &str, cwd: &Path) -> Vec<Candidate> {
+    gather_with_scrapes(
+        agent,
+        session_log,
+        &[ScrapeSource {
+            text: scrape_text,
+            cwd,
+        }],
+        cwd,
+    )
 }
 
 /// Collapse entries that name the same file through different spellings
@@ -290,55 +335,104 @@ fn pick_inner(opts: &PickArgs) -> Result<Value> {
     }
     let agents = host.herdr.agents().context("cannot list agents")?;
     let target = match choose_target(&host, &agents, opts.target.as_deref(), opts.json) {
-        Target::Pane(c) => *c,
+        Target::Pane(c) => Some(*c),
         Target::NeedsPick(reason, list) => {
             if opts.json {
                 return Ok(
                     json!({ "ok": false, "needs_pick": true, "reason": reason, "candidates": list }),
                 );
             }
-            bail!("no agent is running in this workspace");
+            bail!("no agent is running in this tab");
         }
-        Target::None => bail!("no agent is running in this workspace"),
+        Target::None => None,
     };
 
-    let info = host
-        .herdr
-        .pane_get(&target.pane_id)?
-        .with_context(|| format!("agent pane {} no longer exists", target.pane_id))?;
-    let cwd = info
-        .foreground_cwd
-        .clone()
-        .or_else(|| info.cwd.clone())
+    let focused_id = host.ctx.pane_id.clone();
+    let focused_info = match focused_id.as_deref() {
+        Some(id) => host.herdr.pane_get(id)?,
+        None => None,
+    };
+    let focused_cwd = focused_info
+        .as_ref()
+        .and_then(|info| info.foreground_cwd.clone().or_else(|| info.cwd.clone()))
         .map(PathBuf::from)
         .filter(|p| p.is_dir())
         .unwrap_or_else(|| host.ctx.resolve_cwd(&host.herdr));
-    let lines = effective_scan_lines(host.cfg.picker_scan_lines, info.scroll);
-    let scrape = host
-        .herdr
-        .pane_read(&target.pane_id, "recent_unwrapped", lines)
-        .unwrap_or_default();
-    let (agent_kind, log) = session_text(&info, &cwd);
-    let list = gather(&agent_kind, &log, &scrape, &cwd);
-    if list.is_empty() {
-        if !opts.json {
-            host.herdr.notify(
-                "herdr-nvim",
-                "no files found in the agent's session or output",
+
+    let mut agent_kind = String::new();
+    let mut log = String::new();
+    let mut scrape_texts: Vec<(String, PathBuf)> = Vec::new();
+    let mut title = format!(
+        "open file · {}",
+        focused_id.as_deref().unwrap_or("current pane")
+    );
+
+    if let Some(target) = &target {
+        let info = host
+            .herdr
+            .pane_get(&target.pane_id)?
+            .with_context(|| format!("agent pane {} no longer exists", target.pane_id))?;
+        let agent_cwd = info
+            .foreground_cwd
+            .clone()
+            .or_else(|| info.cwd.clone())
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(|| focused_cwd.clone());
+        let lines = effective_scan_lines(host.cfg.picker_scan_lines, info.scroll);
+        let agent_text = host
+            .herdr
+            .pane_read(&target.pane_id, "recent_unwrapped", lines)
+            .unwrap_or_default();
+        let (kind, session_log) = session_text(&info, &agent_cwd);
+        agent_kind = kind;
+        log = session_log;
+        scrape_texts.push((agent_text, agent_cwd));
+        title = format!("open file · {} {}", target.agent, target.pane_id);
+    }
+
+    if let Some(focused) = &focused_id {
+        if target.as_ref().map(|t| &t.pane_id) != Some(focused) {
+            let lines = effective_scan_lines(
+                host.cfg.picker_scan_lines,
+                focused_info.as_ref().and_then(|info| info.scroll),
             );
+            let focused_text = host
+                .herdr
+                .pane_read(focused, "recent_unwrapped", lines)
+                .unwrap_or_default();
+            scrape_texts.push((focused_text, focused_cwd.clone()));
         }
-        bail!("no files found in the agent's session or output");
+    }
+
+    let scrapes: Vec<ScrapeSource<'_>> = scrape_texts
+        .iter()
+        .map(|(text, cwd)| ScrapeSource { text, cwd })
+        .collect();
+    let list = gather_with_scrapes(&agent_kind, &log, &scrapes, &focused_cwd);
+    if list.is_empty() {
+        let message = if target.is_some() {
+            "no files found in this pane or the agent's session"
+        } else {
+            "no files found in this pane"
+        };
+        if !opts.json {
+            host.herdr.notify("herdr-nvim", message);
+        }
+        bail!("{message}");
     }
     let handoff = json!({
         "candidates": list,
-        "cwd": cwd.to_string_lossy(),
+        "cwd": focused_cwd.to_string_lossy(),
         "max_files": host.cfg.picker_max_files,
-        "title": format!("open file · {} {}", target.agent, target.pane_id),
+        "title": title,
     });
     if opts.json {
         return Ok(json!({
             "ok": true,
-            "target": { "pane_id": target.pane_id, "agent": target.agent },
+            "target": target
+                .as_ref()
+                .map(|t| json!({ "pane_id": t.pane_id, "agent": t.agent })),
             "handoff": handoff,
         }));
     }
@@ -369,6 +463,116 @@ fn pick_inner(opts: &PickArgs) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_host(tab: &str, pane: &str) -> Host {
+        Host {
+            cfg: Config::default(),
+            herdr: crate::herdr::Herdr {
+                bin: PathBuf::from("herdr"),
+                socket: PathBuf::from("/tmp/herdr-nvim-test.sock"),
+            },
+            ctx: crate::context::Context {
+                tab_id: Some(tab.to_string()),
+                workspace_id: Some("w1".to_string()),
+                pane_id: Some(pane.to_string()),
+                ..Default::default()
+            },
+            tab_id: tab.to_string(),
+            session: "test".to_string(),
+        }
+    }
+
+    fn test_agent(pane: &str, tab: &str) -> AgentInfo {
+        AgentInfo {
+            pane_id: pane.to_string(),
+            workspace_id: "w1".to_string(),
+            tab_id: tab.to_string(),
+            agent: Some("claude".to_string()),
+            name: None,
+            display_agent: Some("claude".to_string()),
+            agent_status: Some("idle".to_string()),
+            title: None,
+            terminal_title_stripped: None,
+            cwd: Some("/tmp".to_string()),
+            foreground_cwd: Some("/tmp".to_string()),
+            launch_pending: Some(false),
+            agent_session: None,
+        }
+    }
+
+    #[test]
+    fn automatic_target_is_limited_to_current_tab() {
+        let agents = vec![test_agent("w1:p1", "w1:t1"), test_agent("w1:p2", "w1:t2")];
+        let host = test_host("w1:t1", "w1:p9");
+        assert!(
+            matches!(choose_target(&host, &agents, None, false), Target::Pane(c) if c.pane_id == "w1:p1")
+        );
+
+        let host = test_host("w1:t3", "w1:p9");
+        assert!(matches!(
+            choose_target(&host, &agents, None, false),
+            Target::None
+        ));
+    }
+
+    #[test]
+    fn explicit_target_may_cross_tabs() {
+        let agents = vec![test_agent("w1:p1", "w1:t1"), test_agent("w1:p2", "w1:t2")];
+        let host = test_host("w1:t1", "w1:p9");
+        assert!(
+            matches!(choose_target(&host, &agents, Some("w1:p2"), false), Target::Pane(c) if c.pane_id == "w1:p2")
+        );
+    }
+
+    #[test]
+    fn focused_agent_wins_in_its_tab() {
+        let agents = vec![test_agent("w1:p1", "w1:t1"), test_agent("w1:p2", "w1:t1")];
+        let host = test_host("w1:t1", "w1:p2");
+        assert!(
+            matches!(choose_target(&host, &agents, None, false), Target::Pane(c) if c.pane_id == "w1:p2")
+        );
+    }
+
+    #[test]
+    fn gather_with_scrapes_merges_agent_and_focused_panes() {
+        let dir =
+            std::env::temp_dir().join(format!("herdr-nvim-gather-scrapes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let agent_file = dir.join("agent.txt");
+        let focused_file = dir.join("focused.txt");
+        let shared_file = dir.join("shared.txt");
+        for file in [&agent_file, &focused_file, &shared_file] {
+            fs::write(file, "x\n").unwrap();
+        }
+        let agent_text = format!("see {} and {}", agent_file.display(), shared_file.display());
+        let focused_text = format!(
+            "see {} and {}",
+            focused_file.display(),
+            shared_file.display()
+        );
+        let scrapes = [
+            ScrapeSource {
+                text: &agent_text,
+                cwd: &dir,
+            },
+            ScrapeSource {
+                text: &focused_text,
+                cwd: &dir,
+            },
+        ];
+        let out = gather_with_scrapes("claude", "", &scrapes, &dir);
+        let paths: Vec<&str> = out.iter().map(|c| c.path.as_str()).collect();
+        assert!(paths.iter().any(|p| p.ends_with("agent.txt")));
+        assert!(paths.iter().any(|p| p.ends_with("focused.txt")));
+        assert_eq!(
+            paths.iter().filter(|p| p.ends_with("shared.txt")).count(),
+            1,
+            "shared path was duplicated: {paths:?}"
+        );
+        assert!(out.iter().all(|c| c.session));
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     fn git(dir: &Path, args: &[&str]) -> bool {
         std::process::Command::new("git")

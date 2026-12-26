@@ -288,12 +288,12 @@ the process running in it) before ever closing one.
 `prefix+f` (or `:HerdrPickFile` / `<leader>af` inside the sidebar) pops a
 fuzzy picker in the sidebar:
 
-- **No query:** files touched this session plus files mentioned in the
-  target pane's recent output, newest session touches first. It mines the
-  agent's session log (Claude Code and pi are understood, including Claude
-  subagent logs), adds uncommitted git changes, and merges path-shaped tokens
-  from recent pane output (deduped against the other sources). The cursor
-  starts on the newest file, so `⏎` opens it with no typing.
+- **No query:** files touched by the current tab's agent plus files mentioned
+  in the agent pane and the focused pane's recent output, newest session
+  touches first. It mines the agent's session log (Claude Code and pi are
+  understood, including Claude subagent logs), adds uncommitted git changes,
+  and merges path-shaped tokens from both panes (deduped). The cursor starts
+  on the newest file, so `⏎` opens it with no typing.
 - **Typing:** fuzzy matches across the whole repo (`git ls-files`, honouring
   `.gitignore`), ranked best first.
 
@@ -301,15 +301,24 @@ Rows show the path relative to the agent's directory, a `new` badge for files
 created this session, `+N -M` diff stats for uncommitted edits, and how long
 ago the file was touched. Files outside the repo (a plan file, say) are
 listed after the in-repo ones. The agent is the focused pane if it is one,
-else the agent sharing the tab, else the workspace's lone agent; with several
-candidates `:HerdrPickFile` asks which.
+else the single agent in this tab; agents in other tabs are not used unless
+passed explicitly with `--target`. With no agent in the tab, the picker still
+works from the focused pane's content; with several candidates
+`:HerdrPickFile` asks which.
 
 ### Capture pane to Markdown
 
-`herdr-nvim capture [--target <pane_id>] [--lines <N>]`, or the `capture`
-Herdr action, writes the target pane's recent `recent_unwrapped` output to a
+`herdr-nvim capture [--target <pane_id>] [--lines <N>] [--app-history|--no-app-history]`,
+or the `capture` Herdr action, writes the target pane's recent output to a
 unique `0600` temporary `.md` file, prints its path, and opens it in the tab's
 Neovim sidebar. The file is never executed and remains after Neovim closes.
+
+By default capture reads only Herdr's host scrollback, so it does not drive the
+agent TUI to reveal older rows. `HERDR_NVIM_CAPTURE_LINES` is a maximum; the
+actual capture can be shorter. Set `HERDR_NVIM_CAPTURE_APP_HISTORY=1`, or pass
+`--app-history`, to let Herdr collect application-owned history. That can
+scroll the agent pane while Herdr reads it, then restores the viewport.
+`--no-app-history` overrides the config for one invocation.
 
 `prefix+e` uses the same capture when the tab has no file-backed Neovim
 instance: the agent's recent output opens in the new/empty Neovim. Any normal
@@ -356,7 +365,8 @@ cp config.env.example "$(herdr plugin config-dir herdr-nvim)/config.env"
 | `HERDR_NVIM_LOCK_TIMEOUT_MS` | `3000` | How long commands wait for the state lock |
 | `HERDR_NVIM_PICKER_SCAN_LINES` | `300` | Pane lines scanned for mentioned paths |
 | `HERDR_NVIM_PICKER_MAX_FILES` | `20` | Session/pane-mentioned files shown before you type |
-| `HERDR_NVIM_CAPTURE_LINES` | `1000` | Recent pane lines captured to the temp Markdown file |
+| `HERDR_NVIM_CAPTURE_LINES` | `1000` | Maximum recent pane lines requested for capture |
+| `HERDR_NVIM_CAPTURE_APP_HISTORY` | `0` | Allow Herdr to scroll the agent TUI to collect application-owned history |
 
 Environment variables with the same names override the file **when you run the
 binary yourself**. They do not reach a Herdr keybinding: `plugin action invoke`

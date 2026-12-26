@@ -26,6 +26,7 @@ pub struct Config {
     pub picker_scan_lines: u32,
     pub picker_max_files: u32,
     pub capture_lines: u32,
+    pub capture_app_history: bool,
     pub lock_timeout_ms: u64,
 }
 
@@ -42,6 +43,7 @@ impl Default for Config {
             picker_scan_lines: 300,
             picker_max_files: 20,
             capture_lines: 1000,
+            capture_app_history: false,
             lock_timeout_ms: 3000,
         }
     }
@@ -99,6 +101,12 @@ impl Config {
         }
         if let Some(n) = get("HERDR_NVIM_CAPTURE_LINES").and_then(|v| v.parse::<u32>().ok()) {
             cfg.capture_lines = n.clamp(20, 10_000);
+        }
+        if let Some(flag) = get("HERDR_NVIM_CAPTURE_APP_HISTORY") {
+            cfg.capture_app_history = !matches!(
+                flag.to_ascii_lowercase().as_str(),
+                "0" | "false" | "no" | "off"
+            );
         }
         if let Some(ms) = get("HERDR_NVIM_LOCK_TIMEOUT_MS") {
             if let Ok(ms) = ms.parse::<u64>() {
@@ -261,9 +269,25 @@ mod tests {
         assert_eq!(cfg.side, Side::Right);
         assert_eq!(cfg.picker_scan_lines, 300);
         assert_eq!(cfg.capture_lines, 1000);
+        assert!(!cfg.capture_app_history);
         assert_eq!(cfg.nvim, "nvim");
         assert!(cfg.save_on_close);
         assert!((cfg.width - 0.45).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn capture_app_history_flag_parses() {
+        let values = HashMap::from([(
+            "HERDR_NVIM_CAPTURE_APP_HISTORY".to_string(),
+            "1".to_string(),
+        )]);
+        assert!(Config::from_values(&values).capture_app_history);
+
+        let values = HashMap::from([(
+            "HERDR_NVIM_CAPTURE_APP_HISTORY".to_string(),
+            "0".to_string(),
+        )]);
+        assert!(!Config::from_values(&values).capture_app_history);
     }
 
     #[test]

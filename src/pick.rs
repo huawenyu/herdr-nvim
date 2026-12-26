@@ -149,12 +149,12 @@ fn gather_with_scrapes(
     agent: &str,
     session_log: &str,
     scrapes: &[ScrapeSource<'_>],
-    cwd: &Path,
+    repo_cwd: Option<&Path>,
 ) -> Vec<Candidate> {
     let exists = |p: &Path| p.is_file();
     let exists_str = |p: &str| Path::new(p).is_file();
     let mined = sessions::mine_session(agent, session_log);
-    let toplevel = gitscan::toplevel(cwd);
+    let toplevel = repo_cwd.and_then(gitscan::toplevel);
     // The four remaining git queries are independent read-only scans, and each
     // costs a process launch (~12-15 ms here), so run them at once: the picker
     // then waits for the slowest rather than the sum of all four.
@@ -213,13 +213,14 @@ fn gather_with_scrapes(
         repo_files: &repo_files,
         exists: &exists_str,
     });
-    let out = merge_duplicates(out);
+    let mut out = merge_duplicates(out);
     // Files inside the project first; out-of-tree touches (e.g. plan files)
     // stay reachable but never crowd out the repo.
-    let tree = toplevel.clone().unwrap_or_else(|| cwd.to_path_buf());
-    let tree = fs::canonicalize(&tree).unwrap_or(tree);
-    let mut out = out;
-    out.sort_by_key(|c| !Path::new(&c.path).starts_with(&tree));
+    if let Some(root) = repo_cwd {
+        let tree = toplevel.unwrap_or_else(|| root.to_path_buf());
+        let tree = fs::canonicalize(&tree).unwrap_or(tree);
+        out.sort_by_key(|c| !Path::new(&c.path).starts_with(&tree));
+    }
     out
 }
 
@@ -232,7 +233,7 @@ fn gather(agent: &str, session_log: &str, scrape_text: &str, cwd: &Path) -> Vec<
             text: scrape_text,
             cwd,
         }],
-        cwd,
+        Some(cwd),
     )
 }
 
@@ -361,6 +362,7 @@ fn pick_inner(opts: &PickArgs) -> Result<Value> {
 
     let mut agent_kind = String::new();
     let mut log = String::new();
+    let mut repo_cwd: Option<PathBuf> = None;
     let mut scrape_texts: Vec<(String, PathBuf)> = Vec::new();
     let mut title = format!(
         "open file · {}",
@@ -387,6 +389,7 @@ fn pick_inner(opts: &PickArgs) -> Result<Value> {
         let (kind, session_log) = session_text(&info, &agent_cwd);
         agent_kind = kind;
         log = session_log;
+        repo_cwd = Some(agent_cwd.clone());
         scrape_texts.push((agent_text, agent_cwd));
         title = format!("open file · {} {}", target.agent, target.pane_id);
     }
@@ -409,7 +412,7 @@ fn pick_inner(opts: &PickArgs) -> Result<Value> {
         .iter()
         .map(|(text, cwd)| ScrapeSource { text, cwd })
         .collect();
-    let list = gather_with_scrapes(&agent_kind, &log, &scrapes, &focused_cwd);
+    let list = gather_with_scrapes(&agent_kind, &log, &scrapes, repo_cwd.as_deref());
     if list.is_empty() {
         let message = if target.is_some() {
             "no files found in this pane or the agent's session"
@@ -561,7 +564,7 @@ mod tests {
                 cwd: &dir,
             },
         ];
-        let out = gather_with_scrapes("claude", "", &scrapes, &dir);
+        let out = gather_with_scrapes("claude", "", &scrapes, Some(&dir));
         let paths: Vec<&str> = out.iter().map(|c| c.path.as_str()).collect();
         assert!(paths.iter().any(|p| p.ends_with("agent.txt")));
         assert!(paths.iter().any(|p| p.ends_with("focused.txt")));

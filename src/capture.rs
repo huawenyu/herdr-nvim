@@ -135,7 +135,7 @@ pub(crate) fn capture_to_temp(
     write_temp_markdown(&text)
 }
 
-/// Capture the coding agent's recent output for `prefix+e`.
+/// Capture the coding agent's recent output for the sidebar fallback.
 pub(crate) fn capture_agent_to_temp(host: &Host) -> Result<Option<PathBuf>> {
     let Some(target) = pick::target_for_capture(host)? else {
         return Ok(None);
@@ -143,6 +143,25 @@ pub(crate) fn capture_agent_to_temp(host: &Host) -> Result<Option<PathBuf>> {
     capture_to_temp(
         host,
         &target,
+        host.cfg.capture_lines,
+        host.cfg.capture_app_history,
+    )
+    .map(Some)
+}
+
+/// Capture the focused pane's recent output for `prefix+e`. When the sidebar
+/// itself is focused, capture the tab's agent instead so the sidebar does not
+/// capture its own UI.
+pub(crate) fn capture_focused_to_temp(host: &Host) -> Result<Option<PathBuf>> {
+    let Some(target) = host.ctx.pane_id.as_deref().filter(|pane| !pane.is_empty()) else {
+        return Ok(None);
+    };
+    if host.existing_sidebar()?.as_deref() == Some(target) {
+        return capture_agent_to_temp(host);
+    }
+    capture_to_temp(
+        host,
+        target,
         host.cfg.capture_lines,
         host.cfg.capture_app_history,
     )

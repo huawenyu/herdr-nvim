@@ -103,9 +103,10 @@ straight away. `:checkhealth herdr-nvim` tells you when they are missing.
 `prefix+e` hides the sidebar only when you are already in it; pressed from
 anywhere else it takes you there. So it is one key for the whole round trip:
 ask an agent, land in its pane, `prefix+e` back to the code. If the tab has no
-file-backed Neovim instance, the first toggle captures the coding agent's
+file-backed Neovim instance, the first toggle captures the focused pane's
 recent output to a temporary Markdown file and opens it; an existing file
-buffer keeps the original toggle behavior.
+buffer keeps the original toggle behavior. Invoked from the sidebar itself,
+it captures the tab's agent instead, if one exists.
 
 To do it yourself instead: Herdr's built-in `edit_scrollback` action uses
 `prefix+e` by default (it opens the pane's scrollback in `$EDITOR`, which
@@ -275,7 +276,8 @@ Inside the sidebar, `:q` on the last window detaches the client instead of
 quitting the daemon (`:detach` and `:HerdrDetach` do the same — `:HerdrDetach`
 is only defined inside a sidebar daemon). To abandon the current Neovim
 instance, use `:qa` (save or discard unsaved buffers first): it quits the
-daemon, so the next toggle starts fresh and captures the agent's output.
+daemon, so the next toggle starts fresh and captures the focused pane's
+output.
 
 Daemons run in their own session (`setsid`), so they survive Herdr restarts.
 Herdr restores the sidebar's slot as a plain shell after a restart; press the
@@ -321,9 +323,11 @@ scroll the agent pane while Herdr reads it, then restores the viewport.
 `--no-app-history` overrides the config for one invocation.
 
 `prefix+e` uses the same capture when the tab has no file-backed Neovim
-instance: the agent's recent output opens in the new/empty Neovim. Any normal
-file buffer, listed or unlisted, counts as an existing instance and keeps the
-normal toggle/focus/hide behavior.
+instance: the focused pane's recent output opens in the new/empty Neovim. When
+the sidebar itself is focused, it captures the tab's agent instead, if one
+exists, so the sidebar never captures its own UI. Any normal file buffer,
+listed or unlisted, counts as an existing instance and keeps the normal
+toggle/focus/hide behavior.
 
 ### Ctrl-click a file link
 

@@ -637,9 +637,9 @@ pub fn toggle() -> Result<i32> {
         return toggle_existing(&host);
     }
 
-    match crate::capture::capture_agent_to_temp(&host) {
+    match crate::capture::capture_focused_to_temp(&host) {
         Ok(Some(path)) => {
-            println!("captured agent output: {}", path.display());
+            println!("captured pane output: {}", path.display());
             if let Err(err) = crate::edit::edit(&[path.to_string_lossy().into_owned()]) {
                 eprintln!("herdr-nvim: could not open capture: {err:#}");
                 host.herdr
@@ -651,7 +651,7 @@ pub fn toggle() -> Result<i32> {
         }
         Ok(None) => {
             host.herdr
-                .notify("herdr-nvim", "no unique coding agent; opened Neovim");
+                .notify("herdr-nvim", "no capture target; opened Neovim");
             toggle_existing(&host)
         }
         Err(err) => {

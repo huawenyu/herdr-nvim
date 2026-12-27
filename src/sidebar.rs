@@ -63,6 +63,23 @@ pub fn decide(
     }
 }
 
+/// Whether closing the sidebar may move focus back to `return_pane`.
+///
+/// Only when the sidebar itself was focused (the user is looking at this tab),
+/// a pane was remembered, and that pane still lives in this tab.
+pub fn focus_target<'a>(
+    return_pane: Option<&'a str>,
+    sidebar_was_focused: bool,
+    pane_tab: Option<&str>,
+    tab_id: &str,
+) -> Option<&'a str> {
+    if !sidebar_was_focused {
+        return None;
+    }
+    let pane = return_pane?;
+    (pane_tab == Some(tab_id)).then_some(pane)
+}
+
 /// Re-validate a record's sidebar pane. Returns true when the record changed.
 pub fn reconcile_sidebar(herdr: &Herdr, record: &mut DaemonRecord) -> bool {
     let Some(pane) = record.sidebar_pane_id.clone() else {
@@ -337,6 +354,65 @@ impl Host {
         Ok(())
     }
 
+    fn set_focus_return_pane(&self, pane: Option<&str>) -> Result<()> {
+        let file = StateFile::open()?;
+        let mut state = file.load()?;
+        if let Some(record) = state.get_mut(&self.session, &self.tab_id) {
+            record.focus_return_pane = pane.map(str::to_string);
+            file.save(&state)?;
+        }
+        Ok(())
+    }
+
+    /// Remember the pane that is handing focus to the sidebar, so closing it
+    /// can return there. Best-effort: a state failure must not block the open.
+    pub fn remember_focus_return(&self, sidebar_pane: &str) {
+        let Some(pane) = self.ctx.pane_id.as_deref().filter(|pane| !pane.is_empty()) else {
+            return;
+        };
+        if pane == sidebar_pane {
+            return;
+        }
+        if let Err(err) = self.set_focus_return_pane(Some(pane)) {
+            eprintln!("warning: could not remember the focus return pane: {err:#}");
+        }
+    }
+
+    /// Read and clear the remembered return pane under the state lock.
+    pub fn take_focus_return_pane(&self) -> Option<String> {
+        let file = StateFile::open().ok()?;
+        let mut state = file.load().ok()?;
+        let record = state.get_mut(&self.session, &self.tab_id)?;
+        let pane = record.focus_return_pane.take()?;
+        let _ = file.save(&state);
+        Some(pane)
+    }
+
+    /// Return focus to the pane the sidebar was opened from, when that is safe.
+    /// The stored value is always consumed.
+    pub fn restore_focus(&self, sidebar_was_focused: bool) {
+        let Some(pane) = self.take_focus_return_pane() else {
+            return;
+        };
+        let pane_tab = self
+            .herdr
+            .pane_get(&pane)
+            .ok()
+            .flatten()
+            .and_then(|info| info.tab_id);
+        let Some(target) = focus_target(
+            Some(&pane),
+            sidebar_was_focused,
+            pane_tab.as_deref(),
+            &self.tab_id,
+        ) else {
+            return;
+        };
+        if let Err(err) = self.herdr.pane_focus(target) {
+            eprintln!("warning: could not restore focus to {target}: {err:#}");
+        }
+    }
+
     pub fn ensure_daemon(&self) -> Result<DaemonRecord> {
         let cwd = self.ctx.resolve_cwd(&self.herdr);
         let (record, spawned) = daemon::ensure(
@@ -363,6 +439,7 @@ impl Host {
         self.prepare()?;
         if let Some(pane) = self.existing_sidebar()? {
             if focus {
+                self.remember_focus_return(&pane);
                 self.herdr.plugin_pane_focus(&pane)?;
             }
             return Ok((pane, false));
@@ -484,6 +561,7 @@ impl Host {
         ls.phase = LayoutPhase::Open;
         set_layout(&self.session, &self.tab_id, Some(ls))?;
 
+        self.remember_focus_return(&sidebar);
         if let Err(err) = self.herdr.plugin_pane_focus(&sidebar) {
             eprintln!("warning: could not focus the sidebar: {err:#}");
         }
@@ -504,6 +582,7 @@ impl Host {
         if let Err(err) = self.set_width(&pane) {
             eprintln!("warning: could not set the sidebar width: {err:#}");
         }
+        self.remember_focus_return(&pane);
         let _ = self.herdr.plugin_pane_focus(&pane);
         Ok(pane)
     }
@@ -533,8 +612,16 @@ impl Host {
     }
 
     pub fn close_sidebar(&self, pane: &str) -> Result<()> {
+        let was_focused = self
+            .herdr
+            .pane_get(pane)
+            .ok()
+            .flatten()
+            .is_some_and(|info| info.focused);
         self.herdr.pane_close(pane)?;
-        self.set_sidebar_record(None, None, Some(pane))
+        self.set_sidebar_record(None, None, Some(pane))?;
+        self.restore_focus(was_focused);
+        Ok(())
     }
 }
 
@@ -608,6 +695,7 @@ fn toggle_existing(host: &Host) -> Result<i32> {
             host.close_sidebar(&pane)?;
             println!("hid Neovim sidebar {pane}; its daemon keeps running");
         } else {
+            host.remember_focus_return(&pane);
             host.herdr.plugin_pane_focus(&pane)?;
             println!("focused Neovim sidebar {pane}");
         }
@@ -782,7 +870,17 @@ pub fn run_sidebar() -> Result<i32> {
     };
 
     if let Some(pane) = &my_pane {
+        let was_focused = host
+            .herdr
+            .pane_get(pane)
+            .ok()
+            .flatten()
+            .is_some_and(|info| info.focused);
         let _ = host.set_sidebar_record(None, None, Some(pane));
+        // Closing our own pane kills this process before the RPC returns, so
+        // focus has to move first; closing the then-unfocused sidebar leaves
+        // it where we put it.
+        host.restore_focus(was_focused);
         let _ = host
             .herdr
             .rpc("pane.close", serde_json::json!({ "pane_id": pane }));
@@ -808,6 +906,7 @@ mod tests {
             starting: false,
             started_unix: 0,
             layout: None,
+            focus_return_pane: None,
         }
     }
 
@@ -845,6 +944,27 @@ mod tests {
         assert_eq!(
             decide(&record(None), Some(&pane("t9")), || false),
             Verdict::Foreign
+        );
+    }
+
+    #[test]
+    fn focus_return_decision() {
+        // The sidebar must have been focused: the user is looking at this tab.
+        assert_eq!(
+            focus_target(Some("w1:p1"), false, Some("w1:t1"), "w1:t1"),
+            None
+        );
+        // Nothing remembered.
+        assert_eq!(focus_target(None, true, Some("w1:t1"), "w1:t1"), None);
+        // The remembered pane moved to another tab (or is gone).
+        assert_eq!(
+            focus_target(Some("w1:p1"), true, Some("w1:t2"), "w1:t1"),
+            None
+        );
+        assert_eq!(focus_target(Some("w1:p1"), true, None, "w1:t1"), None);
+        assert_eq!(
+            focus_target(Some("w1:p1"), true, Some("w1:t1"), "w1:t1"),
+            Some("w1:p1")
         );
     }
 

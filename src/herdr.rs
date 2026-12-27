@@ -292,6 +292,12 @@ impl Herdr {
             .map(|_| ())
     }
 
+    /// Focus any pane (unlike `plugin.pane.focus`, not just plugin panes).
+    pub fn pane_focus(&self, pane_id: &str) -> Result<()> {
+        self.rpc("pane.focus", json!({ "pane_id": pane_id }))
+            .map(|_| ())
+    }
+
     pub fn pane_swap(&self, source: &str, target: &str) -> Result<()> {
         let result = self.rpc(
             "pane.swap",

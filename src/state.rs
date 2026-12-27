@@ -41,6 +41,10 @@ pub struct DaemonRecord {
     /// Set while a full-height sidebar is open (or mid-open, for recovery).
     #[serde(default)]
     pub layout: Option<LayoutState>,
+    /// Pane to refocus after the sidebar closes; the pane the user opened it
+    /// from. Cleared when it is consumed (or when it can no longer be used).
+    #[serde(default)]
+    pub focus_return_pane: Option<String>,
 }
 
 impl DaemonRecord {
@@ -305,6 +309,7 @@ mod tests {
             starting: false,
             started_unix: 0,
             layout: None,
+            focus_return_pane: None,
         }
     }
 
@@ -335,7 +340,22 @@ mod tests {
         let rec = back.get("s", "w1:t1").unwrap();
         assert_eq!(rec.pid, 42);
         assert_eq!(rec.sidebar_terminal_id, None);
+        assert_eq!(rec.focus_return_pane, None);
         assert!(!rec.starting);
+    }
+
+    #[test]
+    fn focus_return_pane_round_trips() {
+        let mut state = State::default();
+        let mut rec = record(7);
+        rec.focus_return_pane = Some("w1:p3".into());
+        state.insert("s", "w1:t1", rec);
+        let json = serde_json::to_string(&state).unwrap();
+        let back: State = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            back.get("s", "w1:t1").unwrap().focus_return_pane.as_deref(),
+            Some("w1:p3")
+        );
     }
 
     #[test]

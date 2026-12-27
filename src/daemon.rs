@@ -484,6 +484,7 @@ pub fn ensure(
         starting: false,
         started_unix: now_unix(),
         layout: current.as_ref().and_then(|r| r.layout.clone()),
+        focus_return_pane: current.as_ref().and_then(|r| r.focus_return_pane.clone()),
     };
     state.insert(session, tab, record.clone());
     file.save(&state)?;
@@ -1109,6 +1110,7 @@ mod tests {
                 starting: false,
                 started_unix: 0,
                 layout: None,
+                focus_return_pane: None,
             },
         );
         let live_stem = format!("{}-{}", short_hash("sock"), sanitize("w1:t1"));
@@ -1241,6 +1243,7 @@ mod tests {
             starting: true,
             started_unix: now_unix().saturating_sub(STARTING_STALE_SECS + 1),
             layout: None,
+            focus_return_pane: None,
         };
         assert!(rec.age_secs() >= STARTING_STALE_SECS);
         assert!(!is_running(&rec));

@@ -263,6 +263,8 @@ Press your toggle key in any tab:
   undo history, and LSP clients keep running. If a toggle is interrupted
   half-way (crash, kill), the next herdr-nvim command finishes moving the
   panes back before doing anything else.
+- Hiding or closing the sidebar returns focus to the pane it was opened
+  from, as long as that pane is still in the tab.
 - Toggling once more attaches a fresh UI to the same daemon. Everything is
   where you left it.
 - Every tab has its own daemon, so sidebars in different tabs are independent.

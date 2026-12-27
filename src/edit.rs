@@ -168,6 +168,15 @@ fn base_dir(host: &Host) -> PathBuf {
 }
 
 pub fn edit(args: &[String]) -> Result<i32> {
+    edit_impl(args, false)
+}
+
+/// Open a captured pane file with the cursor on its last line.
+pub fn edit_capture(args: &[String]) -> Result<i32> {
+    edit_impl(args, true)
+}
+
+fn edit_impl(args: &[String], at_end: bool) -> Result<i32> {
     let opts = parse_args(args)?;
     let host = Host::new()?;
     let from_click = opts.from_context
@@ -217,7 +226,11 @@ pub fn edit(args: &[String]) -> Result<i32> {
     let record = host.ensure_daemon()?;
     let (pane, opened) = host.ensure_open(opts.focus)?;
 
-    let mut commands = vec![format!("drop {}", viml_fnameescape(&path))];
+    let mut commands = vec![if at_end {
+        format!("drop + {}", viml_fnameescape(&path))
+    } else {
+        format!("drop {}", viml_fnameescape(&path))
+    }];
     if let Some(line) = location.line {
         commands.push(format!(
             "call cursor({}, {})",

@@ -177,7 +177,7 @@ pub fn capture(args: &[String]) -> Result<i32> {
     let allow_app_history = opts.app_history.unwrap_or(host.cfg.capture_app_history);
     let path = capture_to_temp(&host, &target, lines, allow_app_history)?;
     println!("{}", path.display());
-    edit::edit(&[path.to_string_lossy().into_owned()])?;
+    edit::edit_capture(&[path.to_string_lossy().into_owned()])?;
     Ok(0)
 }
 

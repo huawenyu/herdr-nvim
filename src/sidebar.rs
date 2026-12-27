@@ -640,7 +640,7 @@ pub fn toggle() -> Result<i32> {
     match crate::capture::capture_focused_to_temp(&host) {
         Ok(Some(path)) => {
             println!("captured pane output: {}", path.display());
-            if let Err(err) = crate::edit::edit(&[path.to_string_lossy().into_owned()]) {
+            if let Err(err) = crate::edit::edit_capture(&[path.to_string_lossy().into_owned()]) {
                 eprintln!("herdr-nvim: could not open capture: {err:#}");
                 host.herdr
                     .notify("herdr-nvim", "capture could not be opened");

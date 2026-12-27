@@ -313,7 +313,8 @@ works from the focused pane's content; with several candidates
 `herdr-nvim capture [--target <pane_id>] [--lines <N>] [--app-history|--no-app-history]`,
 or the `capture` Herdr action, writes the target pane's recent output to a
 unique `0600` temporary `.md` file, prints its path, and opens it in the tab's
-Neovim sidebar. The file is never executed and remains after Neovim closes.
+Neovim sidebar with the cursor on the last line. The file is never executed and
+remains after Neovim closes.
 
 By default capture reads only Herdr's host scrollback, so it does not drive the
 agent TUI to reveal older rows. `HERDR_NVIM_CAPTURE_LINES` is a maximum; the

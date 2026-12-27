@@ -9,7 +9,7 @@ use anyhow::{bail, Context, Result};
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -63,6 +63,37 @@ fn resolve_target(explicit: Option<&str>, context_pane: Option<&str>) -> Result<
         .context("no target pane: pass --target or run from a Herdr pane")
 }
 
+pub(crate) const CAPTURE_PREFIX: &str = "herdr-nvim-capture-";
+
+/// True for the temp files `write_temp_markdown` creates. They are scratch
+/// output, not a file-backed Neovim instance worth preserving.
+pub(crate) fn is_capture_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let Some(stem) = name
+        .strip_prefix(CAPTURE_PREFIX)
+        .and_then(|n| n.strip_suffix(".md"))
+    else {
+        return false;
+    };
+    let mut parts = stem.split('-');
+    let (Some(stamp), Some(pid), Some(attempt), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
+        return false;
+    };
+    if ![stamp, pid, attempt]
+        .iter()
+        .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return false;
+    }
+    let tmp = std::env::temp_dir();
+    path.parent() == Some(tmp.as_path())
+        || std::fs::canonicalize(&tmp).ok().as_deref() == path.parent()
+}
+
 fn write_temp_markdown(content: &str) -> Result<PathBuf> {
     let dir = std::env::temp_dir();
     let stamp = SystemTime::now()
@@ -72,7 +103,7 @@ fn write_temp_markdown(content: &str) -> Result<PathBuf> {
     let pid = std::process::id();
 
     for attempt in 0..1000u32 {
-        let path = dir.join(format!("herdr-nvim-capture-{stamp}-{pid}-{attempt}.md"));
+        let path = dir.join(format!("{CAPTURE_PREFIX}{stamp}-{pid}-{attempt}.md"));
         match OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -273,6 +304,33 @@ mod tests {
     fn temp_path_is_under_the_system_temp_dir() {
         let path = write_temp_markdown("x").unwrap();
         assert!(path.starts_with(std::env::temp_dir()));
+        let _ = std::fs::remove_file(path);
+    }
+
+    #[test]
+    fn capture_files_are_recognised_as_scratch() {
+        let dir = std::env::temp_dir();
+        assert!(is_capture_file(&dir.join("herdr-nvim-capture-1-2-0.md")));
+        assert!(is_capture_file(
+            &dir.join("herdr-nvim-capture-1798336009873-2779660-12.md")
+        ));
+        assert!(!is_capture_file(&dir.join("herdr-nvim-capture-1-2.md")));
+        assert!(!is_capture_file(&dir.join("herdr-nvim-capture-a-2-0.md")));
+        assert!(!is_capture_file(
+            &dir.join("herdr-nvim-capture-1-2-0.md.bak")
+        ));
+        assert!(!is_capture_file(&dir.join("notes.md")));
+        assert!(!is_capture_file(
+            &dir.join("elsewhere").join("herdr-nvim-capture-1-2-0.md")
+        ));
+        if let Ok(canonical) = std::fs::canonicalize(&dir) {
+            assert!(is_capture_file(
+                &canonical.join("herdr-nvim-capture-1-2-0.md")
+            ));
+        }
+
+        let path = write_temp_markdown("x").unwrap();
+        assert!(is_capture_file(&path));
         let _ = std::fs::remove_file(path);
     }
 }

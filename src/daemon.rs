@@ -528,21 +528,17 @@ fn modified_count(cfg: &Config, socket: &Path) -> Option<usize> {
     .and_then(|s| s.trim().parse().ok())
 }
 
-/// True when the daemon has a normal file buffer, listed or not.
+/// Full paths of the daemon's normal file buffers (listed or not).
 ///
-/// `Some(false)` also covers a dead daemon (no socket), which means there is
+/// `Some(vec![])` also covers a dead daemon (no socket), which means there is
 /// no file-backed instance to preserve. `None` means the daemon answered but
 /// the state could not be determined; callers should keep the old behavior.
-pub fn has_file_buffers(cfg: &Config, socket: &Path) -> Option<bool> {
+pub fn file_buffers(cfg: &Config, socket: &Path) -> Option<Vec<String>> {
     if !socket_ok(socket) {
-        return Some(false);
+        return Some(Vec::new());
     }
-    let expr = r#"len(filter(getbufinfo(), 'getbufvar(v:val.bufnr, "&buftype") == "" && !empty(bufname(v:val.bufnr))'))"#;
-    match remote_expr(cfg, socket, expr)?.trim() {
-        "0" => Some(false),
-        "1" => Some(true),
-        _ => None,
-    }
+    let expr = r#"json_encode(map(filter(getbufinfo(), 'getbufvar(v:val.bufnr, "&buftype") == "" && !empty(bufname(v:val.bufnr))'), 'fnamemodify(bufname(v:val.bufnr), ":p")'))"#;
+    serde_json::from_str(remote_expr(cfg, socket, expr)?.trim()).ok()
 }
 
 fn wait_dead(pid: u32, timeout: Duration) -> bool {
@@ -1228,6 +1224,64 @@ mod tests {
         );
         assert!(!ps_matches("", sock, None));
         assert!(!ps_matches("Thu Aug 27", sock, None), "truncated");
+    }
+
+    #[test]
+    fn file_buffers_lists_normal_file_buffers() {
+        use std::os::unix::net::UnixStream;
+        struct Kill(std::process::Child);
+        impl Drop for Kill {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let dir = std::env::temp_dir().join(format!("herdr-nvim-buffers-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let socket = dir.join("nvim.sock");
+        let child = match Command::new("nvim")
+            .arg("--headless")
+            .arg("-u")
+            .arg("NONE")
+            .arg("-i")
+            .arg("NONE")
+            .arg("--listen")
+            .arg(&socket)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            Ok(child) => Kill(child),
+            Err(_) => return, // nvim is not installed
+        };
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if UnixStream::connect(&socket).is_ok() {
+                break;
+            }
+            sleep(Duration::from_millis(20));
+        }
+
+        let cfg = Config::default();
+        let capture = dir.join("herdr-nvim-capture-1-2-0.md");
+        let real = dir.join("real.rs");
+        assert!(remote_execute(&cfg, &socket, &[format!("edit {}", capture.display())]).is_some());
+        assert!(remote_execute(&cfg, &socket, &[format!("edit {}", real.display())]).is_some());
+
+        let mut got = file_buffers(&cfg, &socket).unwrap();
+        got.sort();
+        let mut want = vec![
+            capture.to_string_lossy().into_owned(),
+            real.to_string_lossy().into_owned(),
+        ];
+        want.sort();
+        assert_eq!(got, want);
+
+        drop(child);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -671,13 +671,22 @@ fn find_parent_split(node: &Value, pane_id: &str, path: Vec<bool>) -> Option<Par
     find_parent_split(second, pane_id, second_path)
 }
 
+fn has_file_backed_buffer(paths: &[String]) -> bool {
+    paths
+        .iter()
+        .any(|path| !crate::capture::is_capture_file(std::path::Path::new(path)))
+}
+
 fn has_file_backed_instance(host: &Host) -> Result<bool> {
     let Some(record) = host.record()? else {
         return Ok(false);
     };
     // Unknown state must preserve the old behavior rather than risk replacing
     // a file-backed Neovim instance.
-    Ok(daemon::has_file_buffers(&host.cfg, &record.socket).unwrap_or(true))
+    let Some(paths) = daemon::file_buffers(&host.cfg, &record.socket) else {
+        return Ok(true);
+    };
+    Ok(has_file_backed_buffer(&paths))
 }
 
 fn toggle_existing(host: &Host) -> Result<i32> {
@@ -966,6 +975,20 @@ mod tests {
             focus_target(Some("w1:p1"), true, Some("w1:t1"), "w1:t1"),
             Some("w1:p1")
         );
+    }
+
+    #[test]
+    fn capture_buffers_are_not_a_file_backed_instance() {
+        let capture = std::env::temp_dir()
+            .join("herdr-nvim-capture-1-2-0.md")
+            .to_string_lossy()
+            .into_owned();
+        assert!(!has_file_backed_buffer(std::slice::from_ref(&capture)));
+        assert!(has_file_backed_buffer(&[
+            capture.clone(),
+            "/tmp/real.rs".into()
+        ]));
+        assert!(!has_file_backed_buffer(&[]));
     }
 
     #[test]

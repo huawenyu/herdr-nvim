@@ -25,6 +25,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`prefix+e` kept reopening the previous capture.** The temp file a capture
+  opens is a normal file buffer, so it counted as a file-backed instance and
+  every later `prefix+e` only focused the old capture. Capture temp files no
+  longer count; each `prefix+e` captures fresh, and the previous buffer
+  (saved or not) stays in the buffer list.
 - **`focus_after_ask = true` did both things.** It was documented as focusing
   the agent's pane *instead of* reading the reply in Neovim, but the focus flag
   and the float were independent conditions, so it opened the float as well.

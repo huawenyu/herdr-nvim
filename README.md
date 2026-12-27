@@ -330,7 +330,9 @@ instance: the focused pane's recent output opens in the new/empty Neovim. When
 the sidebar itself is focused, it captures the tab's agent instead, if one
 exists, so the sidebar never captures its own UI. Any normal file buffer,
 listed or unlisted, counts as an existing instance and keeps the normal
-toggle/focus/hide behavior.
+toggle/focus/hide behavior. herdr-nvim's own capture files do not: they are
+scratch output, so the next `prefix+e` captures again. The previous capture
+buffer stays in the buffer list, saved or not.
 
 ### Ctrl-click a file link
 

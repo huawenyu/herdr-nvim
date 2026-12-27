@@ -227,7 +227,10 @@ fn edit_impl(args: &[String], at_end: bool) -> Result<i32> {
     let (pane, opened) = host.ensure_open(opts.focus)?;
 
     let mut commands = vec![if at_end {
-        format!("drop + {}", viml_fnameescape(&path))
+        // A previous capture may be modified; hide it instead of failing
+        // with E37 so the fresh capture can open. The old buffer stays in
+        // the buffer list.
+        format!("hide drop + {}", viml_fnameescape(&path))
     } else {
         format!("drop {}", viml_fnameescape(&path))
     }];

@@ -25,6 +25,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **`prefix+f` buried the agent's newest file.** Session touches were
+  stable-partitioned by repo membership after the recency sort, so every
+  out-of-tree touch — plan files under `~/.claude/plans` included — dropped
+  below all in-tree files no matter how recent. Session touches now keep
+  global recency order; the repo-wide search pool already comes from the
+  agent cwd and sorts after them.
 - **`prefix+e` kept reopening the previous capture.** The temp file a capture
   opens is a normal file buffer, so it counted as a file-backed instance and
   every later `prefix+e` only focused the old capture. Capture temp files no

@@ -213,15 +213,12 @@ fn gather_with_scrapes(
         repo_files: &repo_files,
         exists: &exists_str,
     });
-    let mut out = merge_duplicates(out);
-    // Files inside the project first; out-of-tree touches (e.g. plan files)
-    // stay reachable but never crowd out the repo.
-    if let Some(root) = repo_cwd {
-        let tree = toplevel.unwrap_or_else(|| root.to_path_buf());
-        let tree = fs::canonicalize(&tree).unwrap_or(tree);
-        out.sort_by_key(|c| !Path::new(&c.path).starts_with(&tree));
-    }
-    out
+    // Session touches keep global recency order, including out-of-tree files
+    // (e.g. plan files under ~/.claude/plans): the agent's most recent file
+    // belongs at the top regardless of where it lives. Repo-wide search
+    // entries already come from the agent cwd (gitscan::list_repo_files) and
+    // sort after session entries via touched_unix: None.
+    merge_duplicates(out)
 }
 
 #[cfg(test)]
@@ -708,6 +705,65 @@ mod tests {
             .expect("pane-mentioned file missing");
         assert!(mentioned.session);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn session_touches_keep_recency_across_the_repo_boundary() {
+        let Some(repo) = fixture_repo("recency") else {
+            return;
+        };
+        let plan =
+            std::env::temp_dir().join(format!("herdr-nvim-plan-{}-recency.md", std::process::id()));
+        fs::write(&plan, "# plan\n").unwrap();
+        let in_tree = repo.join("src/f2.rs");
+        let event = |ts: &str, path: &Path| {
+            serde_json::json!({
+                "timestamp": ts,
+                "message": {
+                    "role": "assistant",
+                    "content": [{
+                        "type": "tool_use",
+                        "name": "Read",
+                        "input": {"file_path": path.to_string_lossy()},
+                    }],
+                },
+            })
+            .to_string()
+        };
+        // The in-tree read is older; the out-of-tree plan read is newer.
+        let session = format!(
+            "{}\n{}",
+            event("2026-01-01T00:00:00.000Z", &in_tree),
+            event("2026-01-01T00:00:05.000Z", &plan),
+        );
+        let out = gather("claude", &session, "", &repo);
+        let paths: Vec<&str> = out.iter().map(|c| c.path.as_str()).collect();
+        let plan = fs::canonicalize(&plan).unwrap();
+        let plan_idx = out
+            .iter()
+            .position(|c| Path::new(&c.path) == plan.as_path())
+            .expect("out-of-tree plan touch missing");
+        let tree_idx = out
+            .iter()
+            .position(|c| c.path.ends_with("src/f2.rs"))
+            .expect("in-tree touch missing");
+
+        assert!(
+            plan_idx < tree_idx,
+            "newer out-of-tree session touch must sort first: {paths:?}"
+        );
+        assert!(out[plan_idx].session && out[tree_idx].session);
+        assert!(
+            out[tree_idx + 1..].iter().all(|c| !c.session),
+            "repo-wide entries must sort after session entries: {paths:?}"
+        );
+        assert!(
+            out.iter()
+                .any(|c| !c.session && c.path.ends_with("README.md")),
+            "repo-wide search pool missing: {paths:?}"
+        );
+        let _ = fs::remove_file(&plan);
+        let _ = fs::remove_dir_all(&repo);
     }
 
     #[test]

@@ -171,11 +171,13 @@ so the sidebar's window and unsaved buffer stay untouched.
 For a shell-driven picker, `prefix+alt+i` (the `shell-popup` action) opens the
 focused pane's shell in a modal popup. It passes the pane's recent visible
 lines to a script on stdin and pastes the script's stdout back at the pane's
-cursor. The default script sends those lines through `fzf` (newest first)
-and then opens `navi --print --query` with the selection. On a Claude Code
-pane it instead reads the input between the last two horizontal rules,
-trims prompt symbols, and uses that text directly; if it cannot find the
-input box, it falls back to fzf. Custom scripts also get
+cursor. The default script turns the text into a navi tag and query: the
+first word becomes `--tag-rules`, the rest becomes `--query`. On a Claude
+Code pane it reads the input between the last two horizontal rules, strips a
+leading `/` from a skill invocation, and uses that text directly. On a shell
+pane it uses the last two words of the last non-empty line. Other panes pick
+a line in `fzf` (newest first); if fzf or navi is unavailable it falls back
+to the last non-empty line or prints the text. Custom scripts also get
 `HERDR_NVIM_PANE_ID`, `HERDR_NVIM_PANE_CWD`, `HERDR_NVIM_PANE_TITLE`,
 `HERDR_NVIM_PANE_AGENT`, and `HERDR_NVIM_PANE_PROCESS` in their environment.
 

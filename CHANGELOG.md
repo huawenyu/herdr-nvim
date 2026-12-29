@@ -82,11 +82,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **A scriptable shell popup.** The `shell-popup` action (`prefix+alt+i` in
   the documented keybinding) opens the focused pane's shell in a modal
   popup, passes recent visible lines to a script on stdin, and pastes the
-  script's stdout at the pane's cursor. The default script sends the lines
-  through fzf and then `navi --print`; on a Claude Code pane it reads the
-  input between the last two horizontal rules instead. `HERDR_NVIM_SHELL_SCRIPT`
-  replaces it with any executable, and pane metadata is passed through
-  `HERDR_NVIM_PANE_*` environment variables.
+  script's stdout at the pane's cursor. The default script turns the text
+  into a navi tag and query: Claude Code reads the input between the last
+  two horizontal rules (stripping a skill's leading `/`), a shell pane uses
+  the last two words of the last non-empty line, and other panes pick a line
+  in fzf. `HERDR_NVIM_SHELL_SCRIPT` replaces it with any executable, and
+  pane metadata is passed through `HERDR_NVIM_PANE_*` environment variables.
 
 ## [0.2.3] - 2026-08-31
 

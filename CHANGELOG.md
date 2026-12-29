@@ -79,6 +79,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sidebar's buffer and window untouched. With the sidebar closed it reuses
   the per-tab daemon; with the sidebar open it uses a short-lived Nvim,
   because two `--remote-ui` clients of one daemon share a window layout.
+- **A scriptable shell popup.** The `shell-popup` action (`prefix+alt+n` in
+  the documented keybinding) opens the focused pane's shell in a modal
+  popup, passes recent visible lines to a script on stdin, and pastes the
+  script's stdout at the pane's cursor. The default script picks a line with
+  fzf; `HERDR_NVIM_SHELL_SCRIPT` replaces it with any executable, so the
+  same action can drive navi or another tool.
 
 ## [0.2.3] - 2026-08-31
 

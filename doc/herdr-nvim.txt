@@ -300,6 +300,27 @@ same per-tab daemon. With the sidebar open it uses a short-lived Nvim, since
 two `--remote-ui` clients of one daemon share a window layout. It is also
 available as `herdr-nvim pick-file --popup`.
 
+                                                       *herdr-nvim-shell-popup*
+The `shell-popup` action opens the focused pane's shell in a modal popup.
+It passes the pane's recent visible lines to a script on stdin and pastes the
+script's stdout back at the pane's cursor. The default script uses fzf to
+pick a line, falling back to the last non-empty line when fzf is not
+installed.
+
+`HERDR_NVIM_SHELL_SCRIPT` replaces the default with any executable. The
+script receives the captured lines on stdin and writes the text to paste on
+stdout; a non-zero exit or empty stdout pastes nothing. `HERDR_NVIM_SHELL`
+overrides the shell (default: the focused pane's shell), and
+`HERDR_NVIM_SHELL_CAPTURE_LINES` sets how many visible lines are captured
+(default 20). Bind it in Herdr's `config.toml`: >toml
+
+    [[keys.command]]
+    key = "prefix+alt+n"
+    type = "plugin_action"
+    command = "herdr-nvim.shell-popup"
+    description = "run a script in a popup shell"
+<
+
                                                      *herdr-nvim-animations*
 The sidebar UI is a remote client: every animation frame is a full grid redraw
 over the socket. Cursor and scroll animation plugins are noticeably smoother

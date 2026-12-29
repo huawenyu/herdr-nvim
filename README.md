@@ -168,6 +168,24 @@ without opening or changing the sidebar. With the sidebar closed it attaches
 to the same per-tab daemon; with the sidebar open it uses a short-lived Nvim
 so the sidebar's window and unsaved buffer stay untouched.
 
+For a shell-driven picker, `prefix+alt+n` (the `shell-popup` action) opens the
+focused pane's shell in a modal popup. It passes the pane's recent visible
+lines to a script on stdin and pastes the script's stdout back at the pane's
+cursor. The default script uses `fzf` to pick a line (or the last non-empty
+line when `fzf` is unavailable); set `HERDR_NVIM_SHELL_SCRIPT` to any
+executable to decide what runs instead:
+
+```sh
+#!/bin/sh
+# ~/.local/bin/my-popup-picker
+exec fzf --tac
+```
+
+`HERDR_NVIM_SHELL` overrides the shell (default: the focused pane's shell),
+and `HERDR_NVIM_SHELL_CAPTURE_LINES` controls how many visible lines the
+script receives (default 20). The script must be executable; a non-zero exit
+or empty stdout pastes nothing.
+
 Actions are also available from the CLI and the pane menu:
 
 ```sh
@@ -177,6 +195,7 @@ herdr plugin action invoke close  --plugin herdr-nvim   # hide, keep daemon
 herdr plugin action invoke edit   --plugin herdr-nvim   # open the selected file:line
 herdr plugin action invoke pick-file --plugin herdr-nvim # file picker
 herdr plugin action invoke pick-file-popup --plugin herdr-nvim # file picker in a popup
+herdr plugin action invoke shell-popup --plugin herdr-nvim # script in a popup shell
 herdr plugin action invoke popup --plugin herdr-nvim    # modal Neovim popup
 herdr plugin action invoke capture --plugin herdr-nvim  # capture pane to temp Markdown
 herdr plugin action invoke gc     --plugin herdr-nvim   # stop orphaned daemons

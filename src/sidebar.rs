@@ -450,7 +450,7 @@ impl Host {
         ];
         envs.extend_from_slice(extra_env);
         self.herdr
-            .plugin_popup_open(&plugin_id(), "popup", &envs, true)
+            .plugin_popup_open(&plugin_id(), "popup", &envs, true, None)
             .context("cannot open Neovim popup")
     }
 

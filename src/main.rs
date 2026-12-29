@@ -4,6 +4,7 @@
 //!
 //! * `toggle` / `open` / `close` / `edit` — actions that manage the per-tab sidebar
 //! * `popup`                              — open the tab's Neovim in a modal popup
+//! * `shell-popup`                        — run a script in a popup shell
 //! * `sidebar`                            — the pane command that attaches a UI client
 //! * `event` / `startup` / `gc`           — daemon lifecycle (tabs closing, restarts)
 //! * `ask` / `send` / `agents` / `title`    — called by the Lua plugin
@@ -26,6 +27,7 @@ mod pick;
 mod send;
 mod sessions;
 mod setup;
+mod shell;
 mod sidebar;
 mod state;
 mod tail;
@@ -39,6 +41,8 @@ const UI_COMMANDS: &[&str] = &[
     "open",
     "close",
     "popup",
+    "shell-popup",
+    "shell-popup-pane",
     "edit",
     "pick-file",
     "capture",
@@ -78,6 +82,8 @@ fn run(args: &[String]) -> Result<i32> {
         "open" => sidebar::open(),
         "close" => sidebar::close(),
         "popup" => sidebar::popup(),
+        "shell-popup" => shell::shell_popup(),
+        "shell-popup-pane" => shell::shell_popup_pane(),
         "edit" => edit::edit(rest),
         "pick-file" => pick::pick_file(rest),
         "capture" => capture::capture(rest),
@@ -119,6 +125,9 @@ Sidebar (herdr actions):
   open                Open the sidebar, or focus it when already open
   close               Hide the sidebar; the daemon keeps running
   popup               Open this tab's Neovim in a modal popup (no tiled pane)
+  shell-popup         Run a script in a popup shell; its stdout is pasted
+                      into the focused pane (see HERDR_NVIM_SHELL_SCRIPT)
+  shell-popup-pane    Pane entrypoint for shell-popup
   edit <file[:line[:col]]> [--no-focus]
                       Open a file in this tab's sidebar (from any pane)
   pick-file [--popup] [--json] [--target T]

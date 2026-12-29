@@ -63,6 +63,13 @@ contexts = ["pane"]
 command = ["./target/release/herdr-nvim", "pick-file", "--popup"]
 
 [[actions]]
+id = "shell-popup"
+title = "Run a script in a popup shell"
+description = "Run a configurable script in a popup shell seeded with the focused pane's recent text, then insert its output at the cursor."
+contexts = ["pane"]
+command = ["./target/release/herdr-nvim", "shell-popup"]
+
+[[actions]]
 id = "popup"
 title = "Open Neovim popup"
 description = "Open this tab's Neovim in a modal popup, attached to the same per-tab daemon as the sidebar."
@@ -133,6 +140,16 @@ placement = "popup"
 width = "80%"
 height = "80%"
 command = ["./target/release/herdr-nvim", "sidebar"]
+
+# A shell popup for scripts. The action passes the captured pane text and
+# script path through the environment; this pane just execs the shell.
+[[panes]]
+id = "shell-popup"
+title = "Shell"
+placement = "popup"
+width = "80%"
+height = "80%"
+command = ["./target/release/herdr-nvim", "shell-popup-pane"]
 
 # Ctrl-click on file links opens them in the sidebar. Patterns adapted from
 # ChmaraX/herdr-nvim (MIT). The plain-path pattern needs a directory segment

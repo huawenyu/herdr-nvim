@@ -28,6 +28,9 @@ pub struct Config {
     pub capture_lines: u32,
     pub capture_app_history: bool,
     pub lock_timeout_ms: u64,
+    pub shell: Vec<String>,
+    pub shell_script: Option<String>,
+    pub shell_capture_lines: u32,
 }
 
 impl Default for Config {
@@ -45,6 +48,9 @@ impl Default for Config {
             capture_lines: 1000,
             capture_app_history: false,
             lock_timeout_ms: 3000,
+            shell: Vec::new(),
+            shell_script: None,
+            shell_capture_lines: 20,
         }
     }
 }
@@ -118,6 +124,15 @@ impl Config {
                 flag.to_ascii_lowercase().as_str(),
                 "0" | "false" | "no" | "off"
             );
+        }
+        if let Some(shell) = get("HERDR_NVIM_SHELL") {
+            cfg.shell = shell.split_whitespace().map(expand_home).collect();
+        }
+        if let Some(script) = get("HERDR_NVIM_SHELL_SCRIPT") {
+            cfg.shell_script = Some(expand_home(script));
+        }
+        if let Some(n) = get("HERDR_NVIM_SHELL_CAPTURE_LINES").and_then(|v| v.parse::<u32>().ok()) {
+            cfg.shell_capture_lines = n.clamp(1, 200);
         }
         cfg
     }
@@ -228,6 +243,15 @@ mod tests {
         values.insert("HERDR_NVIM_GRACE_MS".to_string(), "1".to_string());
         values.insert("HERDR_NVIM_ARGS".to_string(), "-u  none".to_string());
         values.insert("HERDR_NVIM_SAVE_ON_CLOSE".to_string(), "off".to_string());
+        values.insert("HERDR_NVIM_SHELL".to_string(), "zsh -i".to_string());
+        values.insert(
+            "HERDR_NVIM_SHELL_SCRIPT".to_string(),
+            "~/bin/pick".to_string(),
+        );
+        values.insert(
+            "HERDR_NVIM_SHELL_CAPTURE_LINES".to_string(),
+            "999".to_string(),
+        );
         let cfg = Config::from_values(&values);
         assert_eq!(cfg.side, Side::Left);
         assert_eq!(cfg.picker_max_files, 200);
@@ -235,6 +259,15 @@ mod tests {
         assert_eq!(cfg.grace_ms, 100);
         assert_eq!(cfg.daemon_args, vec!["-u", "none"]);
         assert!(!cfg.save_on_close);
+        assert_eq!(cfg.shell, vec!["zsh", "-i"]);
+        assert!(
+            cfg.shell_script
+                .as_deref()
+                .is_some_and(|path| path.ends_with("/bin/pick")),
+            "unexpected script path: {:?}",
+            cfg.shell_script
+        );
+        assert_eq!(cfg.shell_capture_lines, 200);
     }
 
     #[test]

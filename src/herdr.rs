@@ -429,12 +429,13 @@ impl Herdr {
         entrypoint: &str,
         env: &[(String, String)],
         focus: bool,
+        cwd: Option<&str>,
     ) -> Result<()> {
         let env_map: serde_json::Map<String, Value> = env
             .iter()
             .map(|(k, v)| (k.clone(), Value::String(v.clone())))
             .collect();
-        let params = json!({
+        let mut params = json!({
             "plugin_id": plugin_id,
             "entrypoint": entrypoint,
             "placement": "popup",
@@ -443,7 +444,25 @@ impl Herdr {
             "env": env_map,
             "focus": focus,
         });
+        if let Some(cwd) = cwd {
+            params["cwd"] = json!(cwd);
+        }
         self.rpc("plugin.pane.open", params).map(|_| ())
+    }
+
+    /// Close the session-modal popup, if one is open.
+    pub fn popup_close(&self) -> Result<()> {
+        self.rpc("popup.close", json!({})).map(|_| ())
+    }
+
+    /// The shell process Herdr associates with a pane, when it knows one.
+    pub fn pane_shell_pid(&self, pane_id: &str) -> Result<Option<u32>> {
+        let result = self.rpc("pane.process_info", json!({ "pane_id": pane_id }))?;
+        let info = result.get("process_info").unwrap_or(&result);
+        Ok(info
+            .get("shell_pid")
+            .and_then(Value::as_u64)
+            .and_then(|pid| u32::try_from(pid).ok()))
     }
 
     pub fn plugin_pane_focus(&self, pane_id: &str) -> Result<()> {

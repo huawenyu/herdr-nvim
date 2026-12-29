@@ -84,6 +84,12 @@ if command -v nk >/dev/null 2>&1; then
   else
     nk --print --tag-rules="$tag"
   fi
+elif command -v navi >/dev/null 2>&1; then
+  if [ -n "$query" ]; then
+    navi --print --tag-rules="$tag" --query "$query"
+  else
+    navi --print --tag-rules="$tag"
+  fi
 else
   if [ -n "$query" ]; then
     printf '%s %s\n' "$tag" "$query"

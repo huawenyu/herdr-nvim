@@ -173,9 +173,10 @@ focused pane's shell in a modal popup. It passes the pane's recent visible
 lines to a script on stdin and pastes the script's stdout back at the pane's
 cursor. The default script turns the text into a navi tag and query: the
 first word becomes `--tag-rules`, the rest becomes `--query`. On a Claude
-Code pane it reads the input between the last two horizontal rules, strips a
-leading `/` from a skill invocation, and uses that text directly. On a shell
-pane it uses the last two words of the last non-empty line. Other panes pick
+Code pane it reads the input between the last two horizontal rules, normalizes
+the non-breaking space after the prompt arrow, strips a leading `/` from a
+skill invocation, and uses that text directly. On a shell pane it uses the
+last two words of the last non-empty line. Other panes pick
 a line in `fzf` (newest first); if fzf or navi is unavailable it falls back
 to the last non-empty line or prints the text. Custom scripts also get
 `HERDR_NVIM_PANE_ID`, `HERDR_NVIM_PANE_CWD`, `HERDR_NVIM_PANE_TITLE`,

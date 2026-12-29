@@ -21,6 +21,10 @@ case "${HERDR_NVIM_PANE_AGENT:-}" in
         out = ""
         for (i = start; i <= finish; i++) {
           line = lines[i]
+          # Claude Code pads the prompt arrow with U+00A0, which POSIX
+          # [[:space:]] does not match. Normalize it before trimming so the
+          # leading `/` of a skill invocation is actually the first byte.
+          gsub(/\302\240/, " ", line)
           gsub(/^[[:space:]>❯›│|]+/, "", line)
           gsub(/[[:space:]]+$/, "", line)
           if (line != "") {

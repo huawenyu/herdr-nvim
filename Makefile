@@ -39,9 +39,10 @@ unit:
 lua: $(BIN)
 	scripts/lua-tests.sh $(T)
 
-## Refusal paths of the install script. Stubs curl and cargo; no network.
+## Refusal paths of the install script and shell-popup heuristics. Stubs; no network.
 scripts:
 	scripts/build-tests.sh
+	scripts/shell-popup-tests.sh
 
 ## Advisories, licences and dependency sources. cargo install cargo-deny
 deny:

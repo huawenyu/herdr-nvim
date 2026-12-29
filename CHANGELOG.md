@@ -25,6 +25,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Claude Code skill names reached navi with the prompt's non-breaking
+  space.** Claude Code separates the `❯` prompt arrow from the input with
+  U+00A0, which POSIX `[[:space:]]` does not match, so the leading `/` survived
+  and the padded line became the navi tag. The default shell-popup script now
+  normalizes U+00A0 before trimming, so `/me-cmd-navi ...` becomes the tag
+  `me-cmd-navi` and the rest becomes the query.
 - **`prefix+f` buried the agent's newest file.** Session touches were
   stable-partitioned by repo membership after the recency sort, so every
   out-of-tree touch — plan files under `~/.claude/plans` included — dropped

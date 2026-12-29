@@ -137,6 +137,21 @@ command = "herdr-nvim.pick-file"
 description = "open file from agent output"
 ```
 
+For a modal Neovim over the current pane instead of a tiled sidebar:
+
+```toml
+[[keys.command]]
+key = "prefix+alt+e"
+type = "plugin_action"
+command = "herdr-nvim.popup"
+description = "open Neovim popup"
+```
+
+`prefix+alt+e` opens this tab's Neovim in a modal popup (80% of the tab, no
+tiled pane), attached to the same per-tab daemon as the sidebar, so its
+buffers, LSP clients and undo history are the ones you already have. Closing
+the popup leaves the daemon running.
+
 Actions are also available from the CLI and the pane menu:
 
 ```sh
@@ -145,6 +160,7 @@ herdr plugin action invoke open   --plugin herdr-nvim   # open or focus
 herdr plugin action invoke close  --plugin herdr-nvim   # hide, keep daemon
 herdr plugin action invoke edit   --plugin herdr-nvim   # open the selected file:line
 herdr plugin action invoke pick-file --plugin herdr-nvim # file picker
+herdr plugin action invoke popup --plugin herdr-nvim    # modal Neovim popup
 herdr plugin action invoke capture --plugin herdr-nvim  # capture pane to temp Markdown
 herdr plugin action invoke gc     --plugin herdr-nvim   # stop orphaned daemons
 ```

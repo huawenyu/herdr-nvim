@@ -31,6 +31,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   below all in-tree files no matter how recent. Session touches now keep
   global recency order; the repo-wide search pool already comes from the
   agent cwd and sorts after them.
+- **`prefix+f` opened two files when the sidebar held a modified buffer.**
+  With 'hidden' off, `:drop` split the sidebar window to keep the unsaved
+  buffer visible, so one pick left two files on screen. The picker now uses
+  `:hide drop`: the unsaved buffer stays loaded without a split.
 - **`prefix+e` kept reopening the previous capture.** The temp file a capture
   opens is a normal file buffer, so it counted as a file-backed instance and
   every later `prefix+e` only focused the old capture. Capture temp files no
@@ -64,6 +68,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   default that lost its key, what holds it, and what the key was for, plus the
   buffer-local shadowing it cannot see at setup time. The bug above survived
   every release up to 0.2.3 because a skipped default said nothing; now it speaks.
+- **A modal Neovim popup.** The `popup` action (`prefix+alt+e` in the
+  documented keybinding) opens the tab's Neovim over the current pane, with
+  no tiled split, attached to the same per-tab daemon as the sidebar. It is
+  a second `[[panes]]` entry reusing the sidebar command, so there is no
+  second daemon and no layout to rebuild.
 
 ## [0.2.3] - 2026-08-31
 

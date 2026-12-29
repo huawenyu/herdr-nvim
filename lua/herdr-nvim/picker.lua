@@ -273,7 +273,10 @@ local function choose()
     on_choose(c)
     return
   end
-  if not pcall(vim.cmd, "drop " .. vim.fn.fnameescape(c.path)) then
+  -- :drop splits when the current buffer is modified and 'hidden' is off, so
+  -- the file being edited would be pushed into a second window. :hide lets the
+  -- modified buffer stay loaded (hidden) without splitting.
+  if not pcall(vim.cmd, "hide drop " .. vim.fn.fnameescape(c.path)) then
     notify("could not open " .. vim.fn.fnamemodify(c.path, ":~:."), vim.log.levels.ERROR)
     return
   end

@@ -226,14 +226,7 @@ fn edit_impl(args: &[String], at_end: bool) -> Result<i32> {
     let record = host.ensure_daemon()?;
     let (pane, opened) = host.ensure_open(opts.focus)?;
 
-    let mut commands = vec![if at_end {
-        // A previous capture may be modified; hide it instead of failing
-        // with E37 so the fresh capture can open. The old buffer stays in
-        // the buffer list.
-        format!("hide drop + {}", viml_fnameescape(&path))
-    } else {
-        format!("drop {}", viml_fnameescape(&path))
-    }];
+    let mut commands = vec![open_command(&path, at_end)];
     if let Some(line) = location.line {
         commands.push(format!(
             "call cursor({}, {})",
@@ -254,6 +247,21 @@ fn edit_impl(args: &[String], at_end: bool) -> Result<i32> {
         location.line.map(|l| format!(":{l}")).unwrap_or_default()
     );
     Ok(0)
+}
+
+/// The Ex command that opens `path` in the daemon.
+///
+/// `:drop` splits instead of failing when the current buffer is modified and
+/// 'hidden' is off, because it cannot abandon that buffer. `:hide` sets
+/// 'hidden' for the command, so the old buffer stays loaded and the new file
+/// reuses the window.
+fn open_command(path: &Path, at_end: bool) -> String {
+    let path = viml_fnameescape(path);
+    if at_end {
+        format!("hide drop + {path}")
+    } else {
+        format!("hide drop {path}")
+    }
 }
 
 /// `fnameescape()` evaluated inside Neovim, over a VimL string literal.
@@ -401,6 +409,18 @@ mod tests {
         assert_eq!(
             viml_fnameescape(Path::new("/plain/file.rs")),
             "/plain/file.rs"
+        );
+    }
+
+    #[test]
+    fn opens_with_hide_drop_so_modified_buffers_do_not_split() {
+        assert_eq!(
+            open_command(Path::new("/tmp/a.rs"), false),
+            "hide drop /tmp/a.rs"
+        );
+        assert_eq!(
+            open_command(Path::new("/tmp/a.rs"), true),
+            "hide drop + /tmp/a.rs"
         );
     }
 }

@@ -419,6 +419,33 @@ impl Herdr {
         serde_json::from_value(pane).context("cannot parse opened pane")
     }
 
+    /// Open a manifest pane as a session-modal popup. Unlike a split it has no
+    /// pane id, so the response is not inspected for `plugin_pane/pane`.
+    /// Popup placement always targets the active pane; Herdr rejects
+    /// `target_pane_id` for it.
+    pub fn plugin_popup_open(
+        &self,
+        plugin_id: &str,
+        entrypoint: &str,
+        env: &[(String, String)],
+        focus: bool,
+    ) -> Result<()> {
+        let env_map: serde_json::Map<String, Value> = env
+            .iter()
+            .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+            .collect();
+        let params = json!({
+            "plugin_id": plugin_id,
+            "entrypoint": entrypoint,
+            "placement": "popup",
+            "width": "80%",
+            "height": "80%",
+            "env": env_map,
+            "focus": focus,
+        });
+        self.rpc("plugin.pane.open", params).map(|_| ())
+    }
+
     pub fn plugin_pane_focus(&self, pane_id: &str) -> Result<()> {
         self.rpc("plugin.pane.focus", json!({ "pane_id": pane_id }))
             .map(|_| ())

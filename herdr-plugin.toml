@@ -56,6 +56,13 @@ contexts = ["pane"]
 command = ["./target/release/herdr-nvim", "pick-file"]
 
 [[actions]]
+id = "popup"
+title = "Open Neovim popup"
+description = "Open this tab's Neovim in a modal popup, attached to the same per-tab daemon as the sidebar."
+contexts = ["pane"]
+command = ["./target/release/herdr-nvim", "popup"]
+
+[[actions]]
 id = "capture"
 title = "Capture pane to Markdown"
 description = "Save recent pane output to a temporary Markdown file and open it in Neovim."
@@ -109,6 +116,15 @@ command = ["./target/release/herdr-nvim", "event"]
 id = "sidebar"
 title = "Neovim"
 placement = "split"
+command = ["./target/release/herdr-nvim", "sidebar"]
+
+# Same per-tab daemon in a modal pane instead of a tiled split.
+[[panes]]
+id = "popup"
+title = "Neovim"
+placement = "popup"
+width = "80%"
+height = "80%"
 command = ["./target/release/herdr-nvim", "sidebar"]
 
 # Ctrl-click on file links opens them in the sidebar. Patterns adapted from

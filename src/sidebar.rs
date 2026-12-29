@@ -771,6 +771,28 @@ pub fn open() -> Result<i32> {
     Ok(0)
 }
 
+/// Open this tab's Neovim in a Herdr popup instead of a tiled split. The
+/// popup runs the same `sidebar` pane command; it has no pane id, so the
+/// daemon's sidebar record is left untouched.
+pub fn popup() -> Result<i32> {
+    let host = Host::new()?;
+    host.prepare()?;
+    let record = host.ensure_daemon()?;
+    let envs = vec![
+        (
+            "HERDR_NVIM_SOCKET".to_string(),
+            record.socket.to_string_lossy().into_owned(),
+        ),
+        ("HERDR_NVIM_TAB_ID".to_string(), host.tab_id.clone()),
+        ("HERDR_WORKSPACE_ID".to_string(), host.workspace_id()),
+    ];
+    host.herdr
+        .plugin_popup_open(&plugin_id(), "popup", &envs, true)
+        .context("cannot open Neovim popup")?;
+    println!("opened Neovim popup for {}", host.tab_id);
+    Ok(0)
+}
+
 pub fn close() -> Result<i32> {
     let host = Host::new()?;
     host.prepare()?;

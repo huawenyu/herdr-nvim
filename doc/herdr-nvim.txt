@@ -272,6 +272,20 @@ Closing the tab stops the daemon, saving modified buffers first unless
 Inside a sidebar, `:q` on the last window detaches the client instead of
 quitting the daemon (see `quit_guard`). `:qa` really does quit it.
 
+                                                           *herdr-nvim-popup*
+The `popup` action opens the same per-tab daemon in a modal popup instead of
+a tiled split, so no pane is parked or rebuilt. Bind it in Herdr's
+`config.toml` (a manifest cannot declare keys): >toml
+
+    [[keys.command]]
+    key = "prefix+alt+e"
+    type = "plugin_action"
+    command = "herdr-nvim.popup"
+    description = "open Neovim popup"
+<
+or run `herdr plugin action invoke popup --plugin herdr-nvim`. The popup
+takes 80% of the tab; closing it leaves the daemon running.
+
                                                      *herdr-nvim-animations*
 The sidebar UI is a remote client: every animation frame is a full grid redraw
 over the socket. Cursor and scroll animation plugins are noticeably smoother

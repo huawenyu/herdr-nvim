@@ -3,6 +3,7 @@
 //! One binary serves every manifest entrypoint of the plugin:
 //!
 //! * `toggle` / `open` / `close` / `edit` — actions that manage the per-tab sidebar
+//! * `popup`                              — open the tab's Neovim in a modal popup
 //! * `sidebar`                            — the pane command that attaches a UI client
 //! * `event` / `startup` / `gc`           — daemon lifecycle (tabs closing, restarts)
 //! * `ask` / `send` / `agents` / `title`    — called by the Lua plugin
@@ -37,6 +38,7 @@ const UI_COMMANDS: &[&str] = &[
     "toggle",
     "open",
     "close",
+    "popup",
     "edit",
     "pick-file",
     "capture",
@@ -75,6 +77,7 @@ fn run(args: &[String]) -> Result<i32> {
         "toggle" => sidebar::toggle(),
         "open" => sidebar::open(),
         "close" => sidebar::close(),
+        "popup" => sidebar::popup(),
         "edit" => edit::edit(rest),
         "pick-file" => pick::pick_file(rest),
         "capture" => capture::capture(rest),
@@ -115,6 +118,7 @@ Sidebar (herdr actions):
   toggle              Show or hide this tab's Neovim sidebar
   open                Open the sidebar, or focus it when already open
   close               Hide the sidebar; the daemon keeps running
+  popup               Open this tab's Neovim in a modal popup (no tiled pane)
   edit <file[:line[:col]]> [--no-focus]
                       Open a file in this tab's sidebar (from any pane)
   pick-file [--json] [--target T]

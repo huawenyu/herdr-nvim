@@ -1,34 +1,39 @@
 # herdr-nvim Design
 
-> Scope: repository root | Last verified: 2026-12-26 (`1bb445f`)
+> Scope: repository root | Last verified: 2026-12-29 (`0a4072a`)
 
 ## Purpose & Boundaries
 
-- **Owns:** Herdr actions/CLI, one headless Neovim daemon per tab, sidebar layout, agent/pane file discovery, and the Lua UI that talks to the Rust binary.
-- **Does not own:** Herdr server/CLI, Neovim configuration, agent CLIs, or user files/sessions. The binary never executes captured content.
+- **Owns:** Herdr actions/CLI, one headless Neovim daemon per tab, sidebar layout, agent/pane file discovery, popup shell scripts, and the Lua UI that talks to the Rust binary.
+- **Does not own:** Herdr server/CLI, Neovim configuration, agent CLIs, or user files/sessions. The binary never executes captured content; shell-popup runs a configured or bundled script with that text on stdin.
 
 ## Entry Points & Flow
 
-- `herdr-plugin.toml` -> `src/main.rs:run` -> command modules (`toggle`, `edit`, `pick-file`, `capture`, `ask`, `send`, `event`, `startup`, `gc`).
+- `herdr-plugin.toml` -> `src/main.rs:run` -> command modules (`toggle`, `edit`, `pick-file`, `capture`, `shell-popup`, `ask`, `send`, `event`, `startup`, `gc`).
 - `src/context.rs:from_env` reads `HERDR_PLUGIN_CONTEXT_JSON` and `HERDR_*`; `src/sidebar.rs:Host` binds config, Herdr, context, tab, and session key.
 - `src/herdr.rs:rpc` speaks NDJSON over the Herdr socket; `pane_read` uses `pane.read`, while `pane_send_input` uses `pane.send_input`.
-- `src/sidebar.rs:toggle` -> `has_file_backed_instance` -> existing toggle path or `capture_agent_to_temp` -> `src/edit.rs:edit` -> daemon `drop`.
-- `src/pick.rs:pick_inner` -> `choose_target` -> `gather_with_scrapes` -> handoff JSON -> `lua/herdr-nvim/picker.lua:P.open_file`.
+- `src/sidebar.rs:toggle` -> `has_file_backed_instance` -> existing toggle path or `capture_agent_to_temp` -> `src/edit.rs:edit` -> daemon `hide drop`.
+- `src/pick.rs:pick_inner` -> `choose_target` -> `gather_with_scrapes` -> handoff JSON -> `lua/herdr-nvim/picker.lua:P.open_file`. With `--popup`, a closed sidebar attaches to the daemon; an open sidebar gets a short-lived standalone Nvim so its window is untouched.
+- `src/sidebar.rs:popup` / `open_popup` -> `plugin_popup_open` for the `popup` pane (Neovim in a modal popup, same per-tab daemon).
+- `src/shell.rs:shell_popup` -> capture `pane.read` -> resolve shell/script -> private temp dir -> `plugin_popup_open(..., cwd)` -> wait for the script status file -> `popup_close` -> `pane_send_input`.
+- `src/shell.rs:shell_popup_pane` -> `exec` the resolved shell with `-c` and a wrapper that redirects the script's stdin/stdout/stderr and records its exit status.
 - `src/capture.rs:capture_to_temp` -> `src/edit.rs:edit`; `capture_agent_to_temp` supplies the tab's agent for `prefix+e`.
 - `plugin/herdr-nvim.lua` defines user commands; `lua/herdr-nvim/bridge.lua:M.run` invokes the binary asynchronously and decodes JSON; `lua/herdr-nvim/init.lua:M.setup` installs keymaps/autocmds.
 
 ## Key Files
 
 - `src/main.rs` — CLI dispatch; `UI_COMMANDS` failures become Herdr toasts when `HERDR_ENV` is set.
-- `src/herdr.rs` — Herdr RPC/CLI wrapper, pane/agent types, `PaneScroll` geometry.
+- `src/herdr.rs` — Herdr RPC/CLI wrapper, pane/agent types, popup open/close, pane shell/process lookup.
 - `src/context.rs` — invocation context and cwd resolution.
-- `src/sidebar.rs` — `Host`, sidebar open/focus/hide, layout recovery, toggle decision.
+- `src/sidebar.rs` — `Host`, sidebar open/focus/hide, layout recovery, toggle decision, `open_popup`.
+- `src/shell.rs` — shell-popup action and pane entrypoint, shell/script resolution, temp handoff, result/status protocol.
+- `scripts/herdr-nvim-shell-popup-default.sh` — default fzf → navi script with Claude/shell heuristics.
 - `src/daemon.rs` — daemon spawn/stop/liveness, socket paths, file-buffer detection, `gc`.
 - `src/state.rs` — `State`/`DaemonRecord`, `StateFile` flock, atomic JSON persistence, state-dir resolution.
 - `src/pick.rs` — tab-local target selection, focused/agent scrapes, candidate handoff.
 - `src/candidates.rs`, `src/extract.rs`, `src/gitscan.rs`, `src/sessions.rs` — candidate merge/dedupe, path extraction, Git scans, transcript mining.
 - `src/capture.rs` — scroll-aware line budgeting and temp Markdown capture.
-- `src/edit.rs` — file/line parsing and `drop` into the sidebar daemon.
+- `src/edit.rs` — file/line parsing and `hide drop` into the sidebar daemon.
 - `src/send.rs`, `src/ask.rs` — agent target resolution, annotation delivery, prompt construction.
 - `src/layout.rs` — pure sidebar layout planning.
 - `src/config.rs`, `src/setup.rs` — config parsing, config-dir resolution, one-time config/key setup.
@@ -40,14 +45,20 @@
 - **Locking:** `StateFile` holds the global `daemons.lock`; `tab_lock` serializes per-tab daemon/layout work. Never hold the state lock across spawn, stop, or socket waits.
 - **Daemon identity:** signal a PID only after `ps` start-time and socket checks. `daemon::stop` saves modified buffers when `HERDR_NVIM_SAVE_ON_CLOSE=1`, then escalates `qall` → `qall!` → SIGTERM → SIGKILL.
 - **Recovery:** `recover_all` finishes interrupted layout maneuvers before commands. `existing_sidebar` adopts or clears records using terminal identity and process ownership.
-- **Toggle safety:** `has_file_buffers` counts normal file buffers, listed or not. Unknown state preserves old behavior; a missing/dead daemon counts as no file-backed instance.
+- **Toggle safety:** `has_file_backed_instance` counts normal file buffers, listed or not. Unknown state preserves old behavior; a missing/dead daemon counts as no file-backed instance.
 - **Capture:** `read_plan` avoids TUI-driven history scrolling by default, clamping to `PaneInfo.scroll` host scrollback. `HERDR_NVIM_CAPTURE_APP_HISTORY=1` or `--app-history` opts into application-owned history; unknown scroll geometry falls back to `visible`.
 - **Capture files:** `capture_to_temp` writes unique `0600` files under `std::env::temp_dir()` and never executes them.
 - **Picker scope:** automatic agent selection is tab-local; explicit `--target` may cross tabs. Focused-pane content is scraped in addition to the agent pane. Repo-wide files come only from the agent cwd and only when an agent exists.
 - **Candidate visibility:** session/git/pane-mentioned entries are `session: true`; repo-only entries are `session: false`. Empty-query picker shows only `session: true`; typing searches all.
 - **Extraction:** `extract::parse_token` requires path-shaped tokens containing `/`; bare filenames are not special-cased. Existence uses `is_file()`, so directories are excluded.
+- **Popups:** Herdr popups have no pane id and reject `target_pane_id`. `plugin_popup_open` therefore never sends a target and never requires `plugin_pane/pane`; popup commands are never recorded as the sidebar.
+- **Picker popup:** `pick-file --popup` attaches to the per-tab daemon when the sidebar is closed. When the sidebar is open it uses a short-lived standalone Nvim, because two `--remote-ui` clients of one daemon share a window layout and would move the sidebar together.
+- **Shell popup:** `shell-popup` captures visible text, runs a configured or bundled executable in a popup shell with that text on stdin, and pastes stdout at the original pane's cursor. The script contract is stdin → stdout, non-zero/empty output pastes nothing.
+- **Shell popup handoff:** the action creates a `0700` temp dir under `state_dir/shell-popup`, passes script/input/result/status/stderr paths plus `HERDR_NVIM_PANE_*` metadata through the popup env, waits up to 5 minutes for the status file, closes the popup, and removes the temp dir on every exit path.
+- **Shell popup process:** `shell-popup-pane` execs the resolved shell with `-c` (no startup files by default). `HERDR_NVIM_SHELL=zsh -i` opts into `.zshrc` for aliases/functions. The wrapper traps EXIT so a cancelled picker still writes its status; `exec` would skip the trap.
+- **Default script heuristics:** Claude panes use text between the last two long rule lines, strip a skill's leading `/`, and map first word → `navi --tag-rules`, rest → `--query`. Shell panes use the last two words of the last non-empty line. Other panes use fzf. Empty/ambiguous guesses fall back to fzf; missing fzf/navi falls back to plain text.
 - **Build trap:** `scripts/build.sh` source builds must pass `--target-dir "$root/target"`; otherwise `CARGO_TARGET_DIR` can put the binary where `herdr-plugin.toml` cannot find it.
-- **Daemon environment:** `spawn` scrubs caller pane/action env, then sets `HERDR_NVIM_DAEMON`, `HERDR_NVIM_TAB_ID`, `HERDR_NVIM_SOCKET`, `HERDR_TAB_ID`, `HERDR_NVIM_STATE_DIR`, and optional workspace/config/plugin-root values.
+- **Daemon environment:** `spawn` scrubs caller pane/action env, including picker handoff/standalone markers, then sets `HERDR_NVIM_DAEMON`, `HERDR_NVIM_TAB_ID`, `HERDR_NVIM_SOCKET`, `HERDR_TAB_ID`, `HERDR_NVIM_STATE_DIR`, and optional workspace/config/plugin-root values.
 - **State writes:** `StateFile::save` writes `daemons.json.tmp`, fsyncs, then renames. Corrupt JSON is quarantined rather than trusted.
 
 ## Configuration & State
@@ -55,12 +66,14 @@
 - `src/config.rs:load` reads `config.env`, then lets `HERDR_NVIM_*` environment variables override it.
 - `src/config.rs:config_dir` resolves `HERDR_PLUGIN_CONFIG_DIR` → `HERDR_NVIM_CONFIG_DIR` → derived XDG path (if present) → `herdr plugin config-dir`.
 - `src/state.rs:state_dir` resolves `HERDR_PLUGIN_STATE_DIR` → `HERDR_NVIM_STATE_DIR` → `$XDG_STATE_HOME/herdr/plugins/<id>` (or `~/.local/state`).
-- `src/setup.rs:ensure_config_env` seeds `config.env` once; `setup_keys` appends `prefix+e`/`prefix+f` only when those keys and actions are free.
+- `src/setup.rs:ensure_config_env` seeds `config.env` once; `setup_keys` appends `prefix+e`/`prefix+f` only when those keys and actions are free. Popup keys are documented for manual binding.
+- Shell popup knobs: `HERDR_NVIM_SHELL` (empty = auto-detect), `HERDR_NVIM_SHELL_SCRIPT` (empty = bundled fzf/navi script), `HERDR_NVIM_SHELL_CAPTURE_LINES` (default 20).
 
 ## Test & Verify
 
 - `make test` — format check, clippy, Rust tests, Lua tests, install-script checks.
 - `make lua T=picker` — one Lua suite (`scripts/lua-tests.sh picker`).
+- `sh -n scripts/herdr-nvim-shell-popup-default.sh` — default shell script syntax; also exercise its Claude/shell heuristics with a fake `navi`.
 - `scripts/build-tests.sh` — offline install/build refusal paths.
 - `make e2e` — real throwaway Herdr session; mutates plugin state, not CI.
 - `cargo test --locked --target-dir "$PWD/target"` — use when `CARGO_TARGET_DIR` is set globally.

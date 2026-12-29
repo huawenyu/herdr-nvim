@@ -78,7 +78,13 @@ fi
 
 # Launch Navi with the tag/query. Do not `exec`: the wrapper's EXIT trap must
 # run so the action sees the exit status.
-if command -v navi >/dev/null 2>&1; then
+if command -v nk >/dev/null 2>&1; then
+  if [ -n "$query" ]; then
+    navi --print --tag-rules="$tag" --query "$query"
+  else
+    navi --print --tag-rules="$tag"
+  fi
+elif command -v navi >/dev/null 2>&1; then
   if [ -n "$query" ]; then
     navi --print --tag-rules="$tag" --query "$query"
   else

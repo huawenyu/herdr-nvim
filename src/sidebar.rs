@@ -13,6 +13,7 @@ use crate::state::{plugin_id, DaemonRecord, LayoutPhase, LayoutState, StateFile}
 use anyhow::{anyhow, bail, Context as _, Result};
 use serde_json::Value;
 use std::env;
+use std::fs;
 use std::io::{self, BufRead};
 use std::process::Command;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -434,6 +435,25 @@ impl Host {
         Ok(record)
     }
 
+    /// Open the tab's Neovim in a modal popup. The popup has no pane id, so it
+    /// never touches the sidebar record; extra env carries one-shot handoff
+    /// state such as the picker's candidate file.
+    pub fn open_popup(&self, extra_env: &[(String, String)]) -> Result<()> {
+        let record = self.ensure_daemon()?;
+        let mut envs = vec![
+            (
+                "HERDR_NVIM_SOCKET".to_string(),
+                record.socket.to_string_lossy().into_owned(),
+            ),
+            ("HERDR_NVIM_TAB_ID".to_string(), self.tab_id.clone()),
+            ("HERDR_WORKSPACE_ID".to_string(), self.workspace_id()),
+        ];
+        envs.extend_from_slice(extra_env);
+        self.herdr
+            .plugin_popup_open(&plugin_id(), "popup", &envs, true)
+            .context("cannot open Neovim popup")
+    }
+
     /// Open the sidebar, or return the existing one (focusing it when asked).
     pub fn ensure_open(&self, focus: bool) -> Result<(String, bool)> {
         self.prepare()?;
@@ -777,18 +797,7 @@ pub fn open() -> Result<i32> {
 pub fn popup() -> Result<i32> {
     let host = Host::new()?;
     host.prepare()?;
-    let record = host.ensure_daemon()?;
-    let envs = vec![
-        (
-            "HERDR_NVIM_SOCKET".to_string(),
-            record.socket.to_string_lossy().into_owned(),
-        ),
-        ("HERDR_NVIM_TAB_ID".to_string(), host.tab_id.clone()),
-        ("HERDR_WORKSPACE_ID".to_string(), host.workspace_id()),
-    ];
-    host.herdr
-        .plugin_popup_open(&plugin_id(), "popup", &envs, true)
-        .context("cannot open Neovim popup")?;
+    host.open_popup(&[])?;
     println!("opened Neovim popup for {}", host.tab_id);
     Ok(0)
 }
@@ -849,6 +858,7 @@ pub fn run_sidebar() -> Result<i32> {
         }
     };
     let my_pane = env::var("HERDR_PANE_ID").ok().filter(|p| !p.is_empty());
+    let standalone_picker = env::var("HERDR_NVIM_PICKER_STANDALONE").ok().as_deref() == Some("1");
 
     let record = match host.ensure_daemon() {
         Ok(record) => record,
@@ -871,17 +881,56 @@ pub fn run_sidebar() -> Result<i32> {
         }
     }
 
-    let status = Command::new(&host.cfg.nvim)
-        .arg("--server")
-        .arg(&record.socket)
-        .arg("--remote-ui")
-        .spawn()
-        .and_then(|mut child| {
-            CLIENT_PID.store(child.id() as i32, Ordering::SeqCst);
-            let status = child.wait();
-            CLIENT_PID.store(0, Ordering::SeqCst);
-            status
-        });
+    // A picker popup hands its candidate file to this process through the
+    // environment. Register the picker before the UI attaches, while UIEnter
+    // is still ahead of us; `wait_for_next_ui` keeps an already-attached
+    // sidebar UI from opening it in the wrong place. A standalone picker owns
+    // its UI already, so it reads the handoff directly instead.
+    if !standalone_picker {
+        if let Some(path) = env::var("HERDR_NVIM_PICKER_HANDOFF")
+            .ok()
+            .filter(|path| !path.trim().is_empty())
+        {
+            let expr = format!(
+                "luaeval(\"require('herdr-nvim.picker').open_file(_A, {{ wait_for_next_ui = true }})\", {})",
+                daemon::viml_string(&path)
+            );
+            let opened = daemon::remote_expr(&host.cfg, &record.socket, &expr);
+            if opened.as_deref().map(str::trim) != Some("true") {
+                let _ = fs::remove_file(&path);
+                eprintln!("warning: could not hand the picker to the Neovim daemon");
+            }
+        }
+    }
+
+    let mut command = Command::new(&host.cfg.nvim);
+    if standalone_picker {
+        // The sidebar is open, and Nvim remote UIs share one window layout.
+        // Run the picker in its own short-lived Nvim so the sidebar's window
+        // and unsaved buffer stay exactly as they were.
+        if let Some(root) = crate::daemon::plugin_root() {
+            command.arg("-c").arg(format!(
+                "lua vim.opt.rtp:prepend({})",
+                daemon::viml_string(&root.to_string_lossy())
+            ));
+        }
+        command
+            .arg("-c")
+            .arg("runtime plugin/herdr-nvim.lua")
+            .arg("-c")
+            .arg("lua require('herdr-nvim.picker').open_file(vim.env.HERDR_NVIM_PICKER_HANDOFF)");
+    } else {
+        command
+            .arg("--server")
+            .arg(&record.socket)
+            .arg("--remote-ui");
+    }
+    let status = command.spawn().and_then(|mut child| {
+        CLIENT_PID.store(child.id() as i32, Ordering::SeqCst);
+        let status = child.wait();
+        CLIENT_PID.store(0, Ordering::SeqCst);
+        status
+    });
 
     let code = match status {
         Ok(status) if status.success() => 0,

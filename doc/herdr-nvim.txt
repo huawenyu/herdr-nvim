@@ -286,6 +286,20 @@ a tiled split, so no pane is parked or rebuilt. Bind it in Herdr's
 or run `herdr plugin action invoke popup --plugin herdr-nvim`. The popup
 takes 80% of the tab; closing it leaves the daemon running.
 
+The `pick-file-popup` action reuses the same popup for the file picker:
+>toml
+    [[keys.command]]
+    key = "prefix+alt+f"
+    type = "plugin_action"
+    command = "herdr-nvim.pick-file-popup"
+    description = "open file from agent output in popup"
+<
+The picker and the file it opens appear in the popup; the sidebar's buffer
+and window are left alone. With the sidebar closed the popup attaches to the
+same per-tab daemon. With the sidebar open it uses a short-lived Nvim, since
+two `--remote-ui` clients of one daemon share a window layout. It is also
+available as `herdr-nvim pick-file --popup`.
+
                                                      *herdr-nvim-animations*
 The sidebar UI is a remote client: every animation frame is a full grid redraw
 over the socket. Cursor and scroll animation plugins are noticeably smoother
@@ -412,6 +426,12 @@ which one.
 with diff stats and an age. Typing searches the whole repository. <CR> opens
 the selection at the line the agent edited; <C-n>/<C-p> or the arrow keys
 move; <Esc> closes.
+
+The `pick-file-popup` Herdr action (`herdr-nvim pick-file --popup`) shows the
+same picker in the modal popup described in |herdr-nvim-popup| instead of the
+sidebar. It reuses the popup pane. With the sidebar closed it attaches to the
+tab's daemon; with the sidebar open it uses a short-lived Nvim so the
+sidebar is not opened or modified.
 
 Sources, in order: the agent's session log, git (dirty files, commits made
 during the session, diff stats, tracked and untracked files), and finally

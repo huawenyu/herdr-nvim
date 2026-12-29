@@ -348,6 +348,8 @@ fn spawn(
         "HERDR_PLUGIN_ENTRYPOINT_ID",
         "HERDR_PLUGIN_CLICKED_URL",
         "HERDR_PLUGIN_LINK_HANDLER_ID",
+        "HERDR_NVIM_PICKER_HANDOFF",
+        "HERDR_NVIM_PICKER_STANDALONE",
     ] {
         cmd.env_remove(key);
     }

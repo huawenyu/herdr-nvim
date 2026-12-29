@@ -121,9 +121,10 @@ Sidebar (herdr actions):
   popup               Open this tab's Neovim in a modal popup (no tiled pane)
   edit <file[:line[:col]]> [--no-focus]
                       Open a file in this tab's sidebar (from any pane)
-  pick-file [--json] [--target T]
+  pick-file [--popup] [--json] [--target T]
                       Fuzzy-pick a file the agent touched (or any repo file)
-                      and open it in the sidebar; --json prints the list
+                      and open it in the sidebar, or in a modal popup with
+                      --popup; --json prints the list
   capture [--target T] [--lines N]
                       Save recent pane output to a temp Markdown file and
                       open it in the sidebar; never executes it

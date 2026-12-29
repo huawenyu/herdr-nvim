@@ -73,6 +73,12 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   no tiled split, attached to the same per-tab daemon as the sidebar. It is
   a second `[[panes]]` entry reusing the sidebar command, so there is no
   second daemon and no layout to rebuild.
+- **A popup file picker.** The `pick-file-popup` action (`prefix+alt+f` in
+  the documented keybinding, or `pick-file --popup`) shows the same fuzzy
+  picker in the modal popup and opens the selection there, leaving the
+  sidebar's buffer and window untouched. With the sidebar closed it reuses
+  the per-tab daemon; with the sidebar open it uses a short-lived Nvim,
+  because two `--remote-ui` clients of one daemon share a window layout.
 
 ## [0.2.3] - 2026-08-31
 

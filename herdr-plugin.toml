@@ -56,6 +56,13 @@ contexts = ["pane"]
 command = ["./target/release/herdr-nvim", "pick-file"]
 
 [[actions]]
+id = "pick-file-popup"
+title = "Open file from agent output in popup"
+description = "Fuzzy-pick a file from this tab's agent or the focused pane's output and open it in a modal Neovim popup."
+contexts = ["pane"]
+command = ["./target/release/herdr-nvim", "pick-file", "--popup"]
+
+[[actions]]
 id = "popup"
 title = "Open Neovim popup"
 description = "Open this tab's Neovim in a modal popup, attached to the same per-tab daemon as the sidebar."

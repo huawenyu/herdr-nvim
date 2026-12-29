@@ -20,6 +20,7 @@ local state = {
   last_matches = nil,
   pending_query = nil,
   debounce = nil,
+  target_win = nil,
 }
 local ns = vim.api.nvim_create_namespace("herdr-nvim-picker")
 -- Long enough to coalesce fast typing, short enough to feel immediate.
@@ -250,6 +251,7 @@ function P.close()
     state.debounce = nil
   end
   state.last_query, state.last_matches, state.pending_query = nil, nil, nil
+  state.target_win = nil
   for _, key in ipairs({ "list_win", "prompt_win" }) do
     if state[key] and vim.api.nvim_win_is_valid(state[key]) then
       pcall(vim.api.nvim_win_close, state[key], true)
@@ -308,8 +310,10 @@ function P.open(spec, opts)
     return
   end
   -- A float opened while no UI is attached is sized for the headless 80x24
-  -- default and never repositioned: wait for the sidebar client instead.
-  if #vim.api.nvim_list_uis() == 0 and not opts.force_without_ui then
+  -- default and never repositioned: wait for the sidebar client instead. A
+  -- picker popup also waits when a sidebar UI is already attached, so it opens
+  -- in the popup's UI rather than the sidebar's.
+  if (#vim.api.nvim_list_uis() == 0 or opts.wait_for_next_ui) and not opts.force_without_ui then
     local group = vim.api.nvim_create_augroup("HerdrNvimPickerDeferred", { clear = true })
     local expiry = (vim.uv or vim.loop).new_timer()
     -- One handle per deferred open, so release it on both exits and drop the
@@ -330,9 +334,16 @@ function P.open(spec, opts)
       once = true,
       callback = function()
         release()
-        vim.schedule(function()
-          P.open(spec, { force_without_ui = true })
-        end)
+        -- The window that belongs to the UI which just attached. Opening from
+        -- inside it (and relative to it) is what keeps a popup picker out of
+        -- an already-attached sidebar.
+        local target_win = vim.api.nvim_get_current_win()
+        -- Stay synchronous: a scheduled callback runs in the main UI's context,
+        -- which would put the picker (and its focus) in the sidebar instead of
+        -- the popup that just attached.
+        if vim.api.nvim_win_is_valid(target_win) then
+          P.open(spec, { force_without_ui = true, target_win = target_win })
+        end
       end,
     })
     return
@@ -357,16 +368,25 @@ function P.open(spec, opts)
   state.spec = spec
   state.cursor, state.top = 1, 1
 
-  local width = math.max(40, math.min(math.floor(vim.o.columns * 0.9), 100))
-  local height = math.max(5, math.min(math.floor(vim.o.lines * 0.5), 20))
-  local row = math.max(1, math.floor((vim.o.lines - height) / 2) - 2)
-  local col = math.floor((vim.o.columns - width) / 2)
+  local target_win = opts.target_win
+  if target_win and not vim.api.nvim_win_is_valid(target_win) then
+    target_win = nil
+  end
+  state.target_win = target_win
+  local base_width = target_win and vim.api.nvim_win_get_width(target_win) or vim.o.columns
+  local base_height = target_win and vim.api.nvim_win_get_height(target_win) or vim.o.lines
+  local width = math.max(40, math.min(math.floor(base_width * 0.9), 100))
+  local height = math.max(5, math.min(math.floor(base_height * 0.5), 20))
+  local row = math.max(1, math.floor((base_height - height) / 2) - 2)
+  local col = math.floor((base_width - width) / 2)
+  local relative = target_win and "win" or "editor"
 
   state.list_buf = vim.api.nvim_create_buf(false, true)
   vim.bo[state.list_buf].bufhidden = "wipe"
   vim.bo[state.list_buf].buftype = "nofile"
   state.list_win = vim.api.nvim_open_win(state.list_buf, false, {
-    relative = "editor",
+    relative = relative,
+    win = target_win,
     width = width,
     height = height,
     row = row + 2,
@@ -382,7 +402,8 @@ function P.open(spec, opts)
   vim.bo[state.prompt_buf].bufhidden = "wipe"
   vim.bo[state.prompt_buf].buftype = "nofile"
   state.prompt_win = vim.api.nvim_open_win(state.prompt_buf, true, {
-    relative = "editor",
+    relative = relative,
+    win = target_win,
     width = width,
     height = 1,
     row = row,

@@ -12,7 +12,8 @@ Neovim integration for [Herdr](https://herdr.dev).
 - **Fuzzy file picker.** `prefix+f` opens on the files your agent touched
   this session plus files mentioned in the pane's recent output (newest
   first, with diff stats); type to fuzzy-search the whole repo; `⏎` opens
-  the file in the sidebar at the right line.
+  the file in the sidebar at the right line. `prefix+alt+f` runs the same
+  picker in a modal popup instead.
 - **Ask the agent about the code you are looking at.** Select lines (or just
   sit on one), `<leader>ac`, type a message, `⌃s` — it goes straight to any
   agent in the workspace (Claude Code, Codex, pi, OpenCode, …) with
@@ -152,6 +153,21 @@ tiled pane), attached to the same per-tab daemon as the sidebar, so its
 buffers, LSP clients and undo history are the ones you already have. Closing
 the popup leaves the daemon running.
 
+The file picker has a popup variant too:
+
+```toml
+[[keys.command]]
+key = "prefix+alt+f"
+type = "plugin_action"
+command = "herdr-nvim.pick-file-popup"
+description = "open file from agent output in popup"
+```
+
+`prefix+alt+f` shows the same picker and opens the selection in the popup,
+without opening or changing the sidebar. With the sidebar closed it attaches
+to the same per-tab daemon; with the sidebar open it uses a short-lived Nvim
+so the sidebar's window and unsaved buffer stay untouched.
+
 Actions are also available from the CLI and the pane menu:
 
 ```sh
@@ -160,6 +176,7 @@ herdr plugin action invoke open   --plugin herdr-nvim   # open or focus
 herdr plugin action invoke close  --plugin herdr-nvim   # hide, keep daemon
 herdr plugin action invoke edit   --plugin herdr-nvim   # open the selected file:line
 herdr plugin action invoke pick-file --plugin herdr-nvim # file picker
+herdr plugin action invoke pick-file-popup --plugin herdr-nvim # file picker in a popup
 herdr plugin action invoke popup --plugin herdr-nvim    # modal Neovim popup
 herdr plugin action invoke capture --plugin herdr-nvim  # capture pane to temp Markdown
 herdr plugin action invoke gc     --plugin herdr-nvim   # stop orphaned daemons
@@ -306,7 +323,11 @@ the process running in it) before ever closing one.
 ### The file picker
 
 `prefix+f` (or `:HerdrPickFile` / `<leader>af` inside the sidebar) pops a
-fuzzy picker in the sidebar:
+fuzzy picker in the sidebar. The `pick-file-popup` action (`prefix+alt+f` in
+the binding above) opens the same picker in a modal popup; the selection opens
+there and the sidebar's buffer and window are left alone. When the sidebar is
+open, the popup is a short-lived Nvim of its own, since two `--remote-ui`
+clients of one daemon would share the same window layout:
 
 - **No query:** files touched by the current tab's agent plus files mentioned
   in the agent pane and the focused pane's recent output, newest session

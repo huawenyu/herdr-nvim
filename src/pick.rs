@@ -23,18 +23,21 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 struct PickArgs {
     json: bool,
+    popup: bool,
     target: Option<String>,
 }
 
 fn parse_args(args: &[String]) -> Result<PickArgs> {
     let mut out = PickArgs {
         json: false,
+        popup: false,
         target: None,
     };
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--json" => out.json = true,
+            "--popup" => out.popup = true,
             "--target" => {
                 out.target = Some(iter.next().cloned().context("--target needs a value")?)
             }
@@ -437,7 +440,29 @@ fn pick_inner(opts: &PickArgs) -> Result<Value> {
         }));
     }
 
+    // Nvim remote UIs share one window layout, so a picker attached to the
+    // daemon would move the sidebar's window too. When the sidebar is open,
+    // run the picker in a transient Nvim instead; with the sidebar closed the
+    // popup can safely attach to the same per-tab daemon.
+    let sidebar_open = opts.popup && host.existing_sidebar()?.is_some();
     let path = write_handoff(&handoff)?;
+    if opts.popup {
+        let mut extra_env = vec![(
+            "HERDR_NVIM_PICKER_HANDOFF".to_string(),
+            path.to_string_lossy().into_owned(),
+        )];
+        if sidebar_open {
+            extra_env.push(("HERDR_NVIM_PICKER_STANDALONE".to_string(), "1".to_string()));
+        }
+        if let Err(err) = host.open_popup(&extra_env) {
+            let _ = fs::remove_file(&path);
+            return Err(err);
+        }
+        return Ok(
+            json!({ "message": format!("picker with {} file(s) opened in popup", list.len()) }),
+        );
+    }
+
     let (sidebar, _) = host.ensure_open(true)?;
     let record = host
         .record()?
@@ -817,7 +842,12 @@ mod tests {
             .collect();
         let parsed = parse_args(&args).unwrap();
         assert!(parsed.json);
+        assert!(!parsed.popup);
         assert_eq!(parsed.target.as_deref(), Some("w1:p2"));
+
+        let parsed = parse_args(&["--popup".to_string()]).unwrap();
+        assert!(parsed.popup);
+        assert!(!parsed.json);
         assert!(parse_args(&["--nope".to_string()]).is_err());
     }
 }

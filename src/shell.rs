@@ -116,6 +116,37 @@ fn wait_for_status(path: &Path) -> Result<i32> {
     bail!("timed out waiting for the shell popup script")
 }
 
+/// Metadata the script can use to decide what the captured text means.
+fn pane_metadata(host: &Host, pane: &str, cwd: &str) -> Vec<(String, String)> {
+    let title = host
+        .herdr
+        .pane_get(pane)
+        .ok()
+        .flatten()
+        .and_then(|info| info.title)
+        .unwrap_or_default();
+    let agent = host
+        .herdr
+        .agents()
+        .ok()
+        .and_then(|agents| agents.into_iter().find(|agent| agent.pane_id == pane))
+        .and_then(|agent| agent.agent.or(agent.display_agent))
+        .unwrap_or_default();
+    let process = host
+        .herdr
+        .pane_process_names(pane)
+        .ok()
+        .and_then(|names| names.into_iter().next())
+        .unwrap_or_default();
+    vec![
+        ("HERDR_NVIM_PANE_ID".to_string(), pane.to_string()),
+        ("HERDR_NVIM_PANE_CWD".to_string(), cwd.to_string()),
+        ("HERDR_NVIM_PANE_TITLE".to_string(), title),
+        ("HERDR_NVIM_PANE_AGENT".to_string(), agent),
+        ("HERDR_NVIM_PANE_PROCESS".to_string(), process),
+    ]
+}
+
 /// Herdr action: run the configured script in a popup shell and paste its
 /// stdout into the focused pane.
 pub fn shell_popup() -> Result<i32> {
@@ -139,7 +170,8 @@ pub fn shell_popup() -> Result<i32> {
     let stderr_path = dir.join("stderr");
     fs::write(&input_path, input.as_bytes())?;
 
-    let envs = vec![
+    let cwd = cwd.to_string_lossy().into_owned();
+    let mut envs = vec![
         (
             "HERDR_NVIM_SHELL_SCRIPT".to_string(),
             script.to_string_lossy().into_owned(),
@@ -165,8 +197,7 @@ pub fn shell_popup() -> Result<i32> {
             serde_json::to_string(&shell)?,
         ),
     ];
-
-    let cwd = cwd.to_string_lossy().into_owned();
+    envs.extend(pane_metadata(&host, &pane, &cwd));
     if let Err(err) =
         host.herdr
             .plugin_popup_open(&plugin_id(), "shell-popup", &envs, true, Some(&cwd))

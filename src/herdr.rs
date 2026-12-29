@@ -465,6 +465,23 @@ impl Herdr {
             .and_then(|pid| u32::try_from(pid).ok()))
     }
 
+    /// Names of the foreground processes Herdr sees in a pane.
+    pub fn pane_process_names(&self, pane_id: &str) -> Result<Vec<String>> {
+        let result = self.rpc("pane.process_info", json!({ "pane_id": pane_id }))?;
+        let info = result.get("process_info").unwrap_or(&result);
+        Ok(info
+            .get("foreground_processes")
+            .and_then(Value::as_array)
+            .map(|processes| {
+                processes
+                    .iter()
+                    .filter_map(|process| process.get("name").and_then(Value::as_str))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default())
+    }
+
     pub fn plugin_pane_focus(&self, pane_id: &str) -> Result<()> {
         self.rpc("plugin.pane.focus", json!({ "pane_id": pane_id }))
             .map(|_| ())

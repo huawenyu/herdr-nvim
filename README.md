@@ -168,12 +168,18 @@ without opening or changing the sidebar. With the sidebar closed it attaches
 to the same per-tab daemon; with the sidebar open it uses a short-lived Nvim
 so the sidebar's window and unsaved buffer stay untouched.
 
-For a shell-driven picker, `prefix+alt+n` (the `shell-popup` action) opens the
+For a shell-driven picker, `prefix+alt+i` (the `shell-popup` action) opens the
 focused pane's shell in a modal popup. It passes the pane's recent visible
 lines to a script on stdin and pastes the script's stdout back at the pane's
-cursor. The default script uses `fzf` to pick a line (or the last non-empty
-line when `fzf` is unavailable); set `HERDR_NVIM_SHELL_SCRIPT` to any
-executable to decide what runs instead:
+cursor. The default script sends those lines through `fzf` (newest first)
+and then opens `navi --print --query` with the selection. On a Claude Code
+pane it instead reads the input between the last two horizontal rules,
+trims prompt symbols, and uses that text directly; if it cannot find the
+input box, it falls back to fzf. Custom scripts also get
+`HERDR_NVIM_PANE_ID`, `HERDR_NVIM_PANE_CWD`, `HERDR_NVIM_PANE_TITLE`,
+`HERDR_NVIM_PANE_AGENT`, and `HERDR_NVIM_PANE_PROCESS` in their environment.
+
+Set `HERDR_NVIM_SHELL_SCRIPT` to any executable to decide what runs instead:
 
 ```sh
 #!/bin/sh
@@ -184,7 +190,9 @@ exec fzf --tac
 `HERDR_NVIM_SHELL` overrides the shell (default: the focused pane's shell),
 and `HERDR_NVIM_SHELL_CAPTURE_LINES` controls how many visible lines the
 script receives (default 20). The script must be executable; a non-zero exit
-or empty stdout pastes nothing.
+or empty stdout pastes nothing. For a faster popup that skips `.zshrc`, use
+`HERDR_NVIM_SHELL=zsh -f` (aliases/functions from `.zshrc` will not be
+available).
 
 Actions are also available from the CLI and the pane menu:
 

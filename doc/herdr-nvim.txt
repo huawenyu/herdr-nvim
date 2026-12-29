@@ -323,7 +323,15 @@ overrides the shell (default: the focused pane's shell), and
 `HERDR_NVIM_SHELL_CAPTURE_LINES` sets how many visible lines are captured
 (default 20). The popup runs the shell with `-c`, so startup files are
 skipped; set `HERDR_NVIM_SHELL=zsh -i` when the script needs aliases or
-functions from `.zshrc`. Bind it in Herdr's `config.toml`: >toml
+functions from `.zshrc`. If a full `.zshrc` makes the popup slow, point
+`ZDOTDIR` at a directory whose `.zshrc` is a minimal one (for example
+oh-my-zsh with only your essential plugins):
+`HERDR_NVIM_SHELL=env ZDOTDIR=/home/you/.config/zsh-mini zsh -i`. Use an
+absolute path; `~` is only expanded at the start of a word.
+`examples/zsh-mini/` has a template for both files: copy `zshrc.mini` to
+`~/.zshrc.mini` and `zshrc` to `~/.config/zsh-mini/.zshrc`. The latter falls
+back to `~/.zshrc` when the mini file is absent.
+Bind it in Herdr's `config.toml`: >toml
 
     [[keys.command]]
     key = "prefix+alt+i"

@@ -194,8 +194,15 @@ exec fzf --tac
 and `HERDR_NVIM_SHELL_CAPTURE_LINES` controls how many visible lines the
 script receives (default 20). The popup runs the shell with `-c`, so startup
 files are skipped for a fast popup. Set `HERDR_NVIM_SHELL=zsh -i` when the
-script needs aliases or functions from `.zshrc`. The script must be
-executable; a non-zero exit or empty stdout pastes nothing.
+script needs aliases or functions from `.zshrc`. If a full `.zshrc` makes the
+popup slow, point `ZDOTDIR` at a directory whose `.zshrc` is a minimal one
+(for example oh-my-zsh with only your essential plugins):
+`HERDR_NVIM_SHELL=env ZDOTDIR=/home/you/.config/zsh-mini zsh -i`. Use an
+absolute path; `~` is only expanded at the start of a word. `examples/zsh-mini/`
+has a template for both files: copy `zshrc.mini` to `~/.zshrc.mini` and `zshrc`
+to `~/.config/zsh-mini/.zshrc`. The latter falls back to `~/.zshrc` when the
+mini file is absent. The script must be executable; a non-zero exit or empty
+stdout pastes nothing.
 
 Actions are also available from the CLI and the pane menu:
 

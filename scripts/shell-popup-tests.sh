@@ -50,6 +50,22 @@ $RULE
 [ "$args" = "--print --tag-rules=me-cmd-navi" ] \
   || fail "Claude skill without args: $args"
 
+args=$(run claude claude "out
+$RULE
+❯$NBSP/me-doc --option
+$RULE
+")
+[ "$args" = "--print --tag-rules=me-doc --query --option" ] \
+  || fail "Claude skill with option-like arg: $args"
+
+args=$(run claude claude "out
+$RULE
+❯$NBSP/me-doc
+$RULE
+")
+[ "$args" = "--print --tag-rules=me-doc" ] \
+  || fail "Claude skill with empty query: $args"
+
 args=$(run "" zsh "out
 git commit -m msg
 ")

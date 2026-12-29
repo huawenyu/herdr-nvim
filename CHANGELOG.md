@@ -8,6 +8,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **Popup shells can skip a slow `.zshrc`.** The docs now show a `ZDOTDIR`
+  mini-rc setup (`HERDR_NVIM_SHELL=env ZDOTDIR=/abs/path zsh -i`) that still
+  bootstraps the user's plugin manager and essential plugins without sourcing
+  the full interactive config. `examples/zsh-mini/` ships a template whose
+  fallback wrapper sources the normal `.zshrc` when the mini file is absent.
 - **Asking an agent now takes you to its pane.** The answer used to arrive in a
   float at the bottom of the sidebar — a second copy of what was already on
   screen in the agent's own pane, shown at the cost of the thing you actually

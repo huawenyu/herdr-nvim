@@ -88,6 +88,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the last two words of the last non-empty line, and other panes pick a line
   in fzf. `HERDR_NVIM_SHELL_SCRIPT` replaces it with any executable, and
   pane metadata is passed through `HERDR_NVIM_PANE_*` environment variables.
+  The popup runs the shell with `-c` for a fast start; set
+  `HERDR_NVIM_SHELL=zsh -i` when the script needs `.zshrc`.
 
 ## [0.2.3] - 2026-08-31
 

@@ -191,10 +191,10 @@ exec fzf --tac
 
 `HERDR_NVIM_SHELL` overrides the shell (default: the focused pane's shell),
 and `HERDR_NVIM_SHELL_CAPTURE_LINES` controls how many visible lines the
-script receives (default 20). The script must be executable; a non-zero exit
-or empty stdout pastes nothing. For a faster popup that skips `.zshrc`, use
-`HERDR_NVIM_SHELL=zsh -f` (aliases/functions from `.zshrc` will not be
-available).
+script receives (default 20). The popup runs the shell with `-c`, so startup
+files are skipped for a fast popup. Set `HERDR_NVIM_SHELL=zsh -i` when the
+script needs aliases or functions from `.zshrc`. The script must be
+executable; a non-zero exit or empty stdout pastes nothing.
 
 Actions are also available from the CLI and the pane menu:
 

@@ -13,7 +13,7 @@ case "${HERDR_NVIM_PANE_AGENT:-}" in
   claude*|Claude*)
     text=$(printf '%s\n' "$input" | awk '
       { lines[NR] = $0 }
-      /^[[:space:]]*[─━—–-]+[[:space:]]*$/ { rules[++count] = NR }
+      length($0) >= 40 && $0 ~ /^[─━—–-][─━—–-][─━—–-][─━—–-][─━—–-][─━—–-][─━—–-][─━—–-][─━—–-][─━—–-]/ && $0 ~ /[─━—–-]$/ { rules[++count] = NR }
       END {
         if (count < 2) exit 1
         start = rules[count - 1] + 1

@@ -253,7 +253,7 @@ pub fn shell_popup_pane() -> Result<i32> {
     let (program, args) = shell.split_first().context("the shell command is empty")?;
 
     let mut command = Command::new(program);
-    command.args(args).arg("-i").arg("-c").arg(SHELL_WRAPPER);
+    command.args(args).arg("-c").arg(SHELL_WRAPPER);
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

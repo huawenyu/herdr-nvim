@@ -320,9 +320,9 @@ script receives the captured lines on stdin and writes the text to paste on
 stdout; a non-zero exit or empty stdout pastes nothing. `HERDR_NVIM_SHELL`
 overrides the shell (default: the focused pane's shell), and
 `HERDR_NVIM_SHELL_CAPTURE_LINES` sets how many visible lines are captured
-(default 20). Use `HERDR_NVIM_SHELL=zsh -f` for a fast popup that skips
-`.zshrc`; aliases and functions from it will not be available. Bind it in
-Herdr's `config.toml`: >toml
+(default 20). The popup runs the shell with `-c`, so startup files are
+skipped; set `HERDR_NVIM_SHELL=zsh -i` when the script needs aliases or
+functions from `.zshrc`. Bind it in Herdr's `config.toml`: >toml
 
     [[keys.command]]
     key = "prefix+alt+i"

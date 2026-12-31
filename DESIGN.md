@@ -1,6 +1,6 @@
 # herdr-nvim Design
 
-> Scope: repository root | Last verified: 2026-12-29 (`0a4072a`)
+> Scope: repository root | Last verified: 2026-12-30 (`00ffcbb` + working tree)
 
 ## Purpose & Boundaries
 
@@ -9,7 +9,7 @@
 
 ## Entry Points & Flow
 
-- `herdr-plugin.toml` -> `src/main.rs:run` -> command modules (`toggle`, `edit`, `pick-file`, `capture`, `shell-popup`, `ask`, `send`, `event`, `startup`, `gc`).
+- `herdr-plugin.toml` -> `src/main.rs:run` -> command modules (`toggle`, `edit`, `pick-file`, `pick-path`, `capture`, `shell-popup`, `ask`, `send`, `event`, `startup`, `gc`).
 - `src/context.rs:from_env` reads `HERDR_PLUGIN_CONTEXT_JSON` and `HERDR_*`; `src/sidebar.rs:Host` binds config, Herdr, context, tab, and session key.
 - `src/herdr.rs:rpc` speaks NDJSON over the Herdr socket; `pane_read` uses `pane.read`, while `pane_send_input` uses `pane.send_input`.
 - `src/sidebar.rs:toggle` -> `has_file_backed_instance` -> existing toggle path or `capture_agent_to_temp` -> `src/edit.rs:edit` -> daemon `hide drop`.
@@ -26,7 +26,8 @@
 - `src/herdr.rs` — Herdr RPC/CLI wrapper, pane/agent types, popup open/close, pane shell/process lookup.
 - `src/context.rs` — invocation context and cwd resolution.
 - `src/sidebar.rs` — `Host`, sidebar open/focus/hide, layout recovery, toggle decision, `open_popup`.
-- `src/shell.rs` — shell-popup action and pane entrypoint, shell/script resolution, temp handoff, result/status protocol.
+- `src/shell.rs` — shell-popup action and pane entrypoint, shared `run_popup` handoff, shell/script resolution, temp handoff, result/status protocol.
+- `src/pathpick.rs` + `scripts/herdr-nvim-path-popup.sh` — tab-wide path picker; reuses the shell-popup popup and fzf multi-select.
 - `scripts/herdr-nvim-shell-popup-default.sh` — default fzf → navi script with Claude/shell heuristics.
 - `src/daemon.rs` — daemon spawn/stop/liveness, socket paths, file-buffer detection, `gc`.
 - `src/state.rs` — `State`/`DaemonRecord`, `StateFile` flock, atomic JSON persistence, state-dir resolution.
@@ -56,6 +57,7 @@
 - **Shell popup:** `shell-popup` captures visible text, runs a configured or bundled executable in a popup shell with that text on stdin, and pastes stdout at the original pane's cursor. The script contract is stdin → stdout, non-zero/empty output pastes nothing.
 - **Shell popup handoff:** the action creates a `0700` temp dir under `state_dir/shell-popup`, passes script/input/result/status/stderr paths plus `HERDR_NVIM_PANE_*` metadata through the popup env, waits up to 5 minutes for the status file, closes the popup, and removes the temp dir on every exit path.
 - **Shell popup process:** `shell-popup-pane` execs the resolved shell with `-c` (no startup files by default). `HERDR_NVIM_SHELL=zsh -i` opts into `.zshrc` for aliases/functions; `HERDR_NVIM_SHELL=env ZDOTDIR=/abs/path zsh -i` keeps that environment from a minimal rc instead of a full `.zshrc`. The wrapper traps EXIT so a cancelled picker still writes its status; `exec` would skip the trap.
+- **Path picker:** `pick-path` reads visible text from every pane in the invoking tab and extracts path-shaped tokens (URLs, files/dirs, bare filenames, `:line[:col]` suffixes) with no existence checks, then inserts the fzf multi-selection space-separated into the invoking pane. It reuses the shell-popup popup and `run_popup` handoff. `extract_tokens` is pure: it trims trailing sentence punctuation, keeps URLs/absolute/home/multi-segment paths, accepts one-slash paths only with a path-word or non-alpha segment, accepts bare names only with a 1–5 char alphanumeric extension or dotfile form, rejects other colon forms, and dedupes in document order.
 - **Default script heuristics:** Claude panes use text between the last two long rule lines, normalize Claude Code's U+00A0 prompt padding (which POSIX `[[:space:]]` does not match), strip a skill's leading `/`, and map first word → `navi --tag-rules`, rest → `--query`. Shell panes use the last two words of the last non-empty line. Other panes use fzf. Empty/ambiguous guesses fall back to fzf; missing fzf/navi falls back to plain text.
 - **Build trap:** `scripts/build.sh` source builds must pass `--target-dir "$root/target"`; otherwise `CARGO_TARGET_DIR` can put the binary where `herdr-plugin.toml` cannot find it.
 - **Daemon environment:** `spawn` scrubs caller pane/action env, including picker handoff/standalone markers, then sets `HERDR_NVIM_DAEMON`, `HERDR_NVIM_TAB_ID`, `HERDR_NVIM_SOCKET`, `HERDR_TAB_ID`, `HERDR_NVIM_STATE_DIR`, and optional workspace/config/plugin-root values.
@@ -66,7 +68,7 @@
 - `src/config.rs:load` reads `config.env`, then lets `HERDR_NVIM_*` environment variables override it.
 - `src/config.rs:config_dir` resolves `HERDR_PLUGIN_CONFIG_DIR` → `HERDR_NVIM_CONFIG_DIR` → derived XDG path (if present) → `herdr plugin config-dir`.
 - `src/state.rs:state_dir` resolves `HERDR_PLUGIN_STATE_DIR` → `HERDR_NVIM_STATE_DIR` → `$XDG_STATE_HOME/herdr/plugins/<id>` (or `~/.local/state`).
-- `src/setup.rs:ensure_config_env` seeds `config.env` once; `setup_keys` appends `prefix+e`/`prefix+f` only when those keys and actions are free. Popup keys are documented for manual binding.
+- `src/setup.rs:ensure_config_env` seeds `config.env` once; `setup_keys` appends `prefix+e`/`prefix+f`/`prefix+shift+f` only when those keys and actions are free. Popup keys are documented for manual binding.
 - Shell popup knobs: `HERDR_NVIM_SHELL` (empty = auto-detect), `HERDR_NVIM_SHELL_SCRIPT` (empty = bundled fzf/navi script), `HERDR_NVIM_SHELL_CAPTURE_LINES` (default 20).
 
 ## Test & Verify
@@ -75,6 +77,7 @@
 - `make lua T=picker` — one Lua suite (`scripts/lua-tests.sh picker`).
 - `sh -n scripts/herdr-nvim-shell-popup-default.sh` — default shell script syntax.
 - `scripts/shell-popup-tests.sh` — default script heuristics with a fake `navi`, including Claude Code's U+00A0 prompt padding (run by `make scripts`).
+- `scripts/path-popup-tests.sh` — pick-path fzf contract with a fake `fzf` (run by `make scripts`).
 - `scripts/build-tests.sh` — offline install/build refusal paths.
 - `make e2e` — real throwaway Herdr session; mutates plugin state, not CI.
 - `cargo test --locked --target-dir "$PWD/target"` — use when `CARGO_TARGET_DIR` is set globally.

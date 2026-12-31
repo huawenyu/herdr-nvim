@@ -90,6 +90,10 @@ cargo build --release
 herdr plugin link .
 ```
 
+If `CARGO_TARGET_DIR` is set, build with `--target-dir "$PWD/target"` (or
+`env -u CARGO_TARGET_DIR make`) so the binary lands in `target/release`, where
+`herdr-plugin.toml` expects it.
+
 Bind the keys. A plugin manifest cannot declare keybindings — those live in
 your own `config.toml` — so run this once:
 
@@ -97,9 +101,10 @@ your own `config.toml` — so run this once:
 herdr plugin action invoke setup-keys --plugin herdr-nvim
 ```
 
-It adds `prefix+e` (toggle) and `prefix+f` (file picker), backs the file up
-first, skips any key you already use, and reloads the config so they work
-straight away. `:checkhealth herdr-nvim` tells you when they are missing.
+It adds `prefix+e` (toggle), `prefix+f` (file picker), and `prefix+shift+f`
+(path picker), backs the file up first, skips any key you already use, and
+reloads the config so they work straight away. `:checkhealth herdr-nvim` tells
+you when they are missing.
 
 `prefix+e` hides the sidebar only when you are already in it; pressed from
 anywhere else it takes you there. So it is one key for the whole round trip:
@@ -204,6 +209,22 @@ to `~/.config/zsh-mini/.zshrc`. The latter falls back to `~/.zshrc` when the
 mini file is absent. The script must be executable; a non-zero exit or empty
 stdout pastes nothing.
 
+`prefix+shift+f` (the `pick-path` action) collects path-shaped tokens from the
+visible text of every pane in the current tab — URLs, files or directories
+(existing or not), bare filenames, and `:line[:col]` suffixes — and opens them
+in fzf. Prose, version numbers, and word pairs are filtered out. Tab marks
+multiple selections; the selected paths are inserted space-separated at the
+invoking pane's cursor. It reuses the shell-popup popup and requires fzf.
+Bind it manually if you do not use `setup-keys`:
+
+```toml
+[[keys.command]]
+key = "prefix+shift+f"
+type = "plugin_action"
+command = "herdr-nvim.pick-path"
+description = "insert path from tab panes"
+```
+
 Actions are also available from the CLI and the pane menu:
 
 ```sh
@@ -214,6 +235,7 @@ herdr plugin action invoke edit   --plugin herdr-nvim   # open the selected file
 herdr plugin action invoke pick-file --plugin herdr-nvim # file picker
 herdr plugin action invoke pick-file-popup --plugin herdr-nvim # file picker in a popup
 herdr plugin action invoke shell-popup --plugin herdr-nvim # script in a popup shell
+herdr plugin action invoke pick-path --plugin herdr-nvim # insert path from tab panes
 herdr plugin action invoke popup --plugin herdr-nvim    # modal Neovim popup
 herdr plugin action invoke capture --plugin herdr-nvim  # capture pane to temp Markdown
 herdr plugin action invoke gc     --plugin herdr-nvim   # stop orphaned daemons

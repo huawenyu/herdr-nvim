@@ -43,6 +43,7 @@ lua: $(BIN)
 scripts:
 	scripts/build-tests.sh
 	scripts/shell-popup-tests.sh
+	scripts/path-popup-tests.sh
 
 ## Advisories, licences and dependency sources. cargo install cargo-deny
 deny:

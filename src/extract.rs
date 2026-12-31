@@ -110,6 +110,201 @@ pub(crate) fn parse_token(tok: &str) -> Option<(&str, Option<u32>)> {
     Some((path, line))
 }
 
+/// Directory names that make a one-slash relative path plausible.
+const PATH_WORDS: &[&str] = &[
+    "src",
+    "lib",
+    "bin",
+    "include",
+    "app",
+    "apps",
+    "pkg",
+    "cmd",
+    "internal",
+    "api",
+    "ui",
+    "test",
+    "tests",
+    "spec",
+    "docs",
+    "doc",
+    "scripts",
+    "tools",
+    "build",
+    "dist",
+    "vendor",
+    "node_modules",
+    "third_party",
+    "packages",
+    "modules",
+    "components",
+    "pages",
+    "public",
+    "static",
+    "assets",
+    "config",
+    "configs",
+    "conf",
+    "etc",
+    "var",
+    "tmp",
+    "home",
+    "usr",
+    "opt",
+    "mnt",
+    "media",
+    "root",
+    "Users",
+    "Volumes",
+    "Applications",
+    "Desktop",
+    "Documents",
+    "Downloads",
+    "projects",
+    "repo",
+    "repos",
+    "hooks",
+    "lua",
+    "plugin",
+    "autoload",
+    "colors",
+    "syntax",
+    "ftplugin",
+    "after",
+    "queries",
+    "parser",
+    "nvim",
+    "vim",
+    "tmux",
+    "zsh",
+    "bash",
+    "fish",
+    "nix",
+    "systemd",
+    "docker",
+    "k8s",
+    "helm",
+    "examples",
+    "example",
+    "fixtures",
+    "testdata",
+];
+
+/// Trim sentence punctuation that `trim_edges` leaves because `.` is a path
+/// character, then re-trim any punctuation exposed by the dot.
+fn trim_token(raw: &str) -> &str {
+    trim_edges(trim_edges(raw).trim_end_matches('.'))
+}
+
+fn is_url(tok: &str) -> bool {
+    (tok.starts_with("http://") && tok.len() > "http://".len())
+        || (tok.starts_with("https://") && tok.len() > "https://".len())
+}
+
+/// Split a `path[:line[:col]]` token. Returns `None` for any other colon form.
+fn split_suffix(tok: &str) -> Option<(&str, &str)> {
+    let mut parts = tok.splitn(2, ':');
+    let path = parts.next()?;
+    let Some(rest) = parts.next() else {
+        return Some((path, ""));
+    };
+    let mut suffix = rest.split(':');
+    let first = suffix.next()?;
+    let second = suffix.next();
+    let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
+    let valid = digits(first)
+        && match second {
+            None => true,
+            Some(s) => digits(s) && suffix.next().is_none(),
+        };
+    valid.then_some((path, &tok[path.len()..]))
+}
+
+fn is_path_word(segment: &str) -> bool {
+    PATH_WORDS
+        .iter()
+        .any(|word| word.eq_ignore_ascii_case(segment))
+}
+
+fn bare_file(path: &str) -> bool {
+    if path == "." || path == ".." {
+        return false;
+    }
+    if path.starts_with('.') {
+        return !path.chars().all(|c| c == '.');
+    }
+    let Some((stem, ext)) = path.rsplit_once('.') else {
+        return false;
+    };
+    !stem.is_empty()
+        && !ext.is_empty()
+        && ext.len() <= 5
+        && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        && !ext.chars().all(|c| c.is_ascii_digit())
+}
+
+fn is_path_shaped(path: &str) -> bool {
+    if path.is_empty() {
+        return false;
+    }
+    if path.starts_with('/')
+        || path.starts_with('~')
+        || path.starts_with("./")
+        || path.starts_with("../")
+    {
+        return true;
+    }
+    let slashes = path.matches('/').count();
+    if slashes >= 2 {
+        return true;
+    }
+    if slashes == 1 {
+        let mut segments = path.split('/');
+        let a = segments.next().unwrap_or("");
+        let b = segments.next().unwrap_or("");
+        let non_alpha = |s: &str| s.chars().any(|c| !c.is_ascii_alphabetic());
+        return non_alpha(a) || non_alpha(b) || is_path_word(a) || is_path_word(b);
+    }
+    bare_file(path)
+}
+
+/// Extract path-like tokens without touching the filesystem.
+///
+/// Unlike [`extract`], this keeps directories, nonexistent paths, and bare
+/// filenames, and preserves any `:line[:col]` suffix exactly as displayed.
+/// Prose, version numbers, and word pairs are filtered out. Tokens are deduped
+/// in document order.
+pub(crate) fn extract_tokens(text: &str) -> Vec<String> {
+    const CHROME: [char; 13] = [
+        '│', '┃', '╭', '╮', '╰', '╯', '─', '━', '═', '├', '┤', '●', '∴',
+    ];
+
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let cleaned = line.replace(CHROME, " ");
+        for raw in cleaned.split_whitespace() {
+            let tok = trim_token(raw);
+            if tok.is_empty() {
+                continue;
+            }
+            if is_url(tok) {
+                if seen.insert(tok.to_string()) {
+                    out.push(tok.to_string());
+                }
+                continue;
+            }
+            let Some((path, _suffix)) = split_suffix(tok) else {
+                continue;
+            };
+            if is_path_shaped(path) && seen.insert(tok.to_string()) {
+                out.push(tok.to_string());
+            }
+        }
+    }
+    out
+}
+
 /// Resolve a path token to an absolute, lexically-normalized [`PathBuf`].
 pub(crate) fn resolve(path: &str, cwd: &Path) -> PathBuf {
     let expanded = if let Some(rest) = path.strip_prefix('~') {
@@ -207,6 +402,71 @@ mod tests {
             None => std::env::remove_var("HOME"),
         }
         assert_eq!(c[0].path, "/home/u/notes.md");
+    }
+
+    #[test]
+    fn tokens_keep_dirs_bare_names_and_suffixes() {
+        let c = extract_tokens("see src/components /tmp/ghost.rs README.md:12 src/main.rs:10:2");
+        assert_eq!(
+            c,
+            vec![
+                "src/components",
+                "/tmp/ghost.rs",
+                "README.md:12",
+                "src/main.rs:10:2"
+            ]
+        );
+    }
+
+    #[test]
+    fn tokens_dedupe_in_document_order() {
+        let c = extract_tokens("/tmp/a.rs\n/tmp/b.rs /tmp/a.rs");
+        assert_eq!(c, vec!["/tmp/a.rs", "/tmp/b.rs"]);
+    }
+
+    #[test]
+    fn tokens_strip_chrome() {
+        let c = extract_tokens("│ ● /tmp/x.py │");
+        assert_eq!(c, vec!["/tmp/x.py"]);
+    }
+
+    #[test]
+    fn tokens_keep_urls_home_and_relative_files() {
+        let c = extract_tokens(
+            "see https://mantis.fortinet.com/bug_view_page.php?bug_id=1364479 and \
+             ~/mantis-auth.json and ~/.config/herdr/config.toml and config.toml and \
+             .claude/plans/don-t-really-do-plan-jolly-flask.md and target/release/herdr-nvim",
+        );
+        assert_eq!(
+            c,
+            vec![
+                "https://mantis.fortinet.com/bug_view_page.php?bug_id=1364479",
+                "~/mantis-auth.json",
+                "~/.config/herdr/config.toml",
+                "config.toml",
+                ".claude/plans/don-t-really-do-plan-jolly-flask.md",
+                "target/release/herdr-nvim",
+            ]
+        );
+    }
+
+    #[test]
+    fn tokens_drop_prose_and_word_pairs() {
+        let c = extract_tokens(
+            "address. import. cookies/tokens 3. 143:1/165 herdr-nvim.shell-popup \
+             keys.command insertion. binding. cursor. pick-path. PWD/target binary. \
+             [cite: 1]",
+        );
+        assert!(c.is_empty(), "{c:?}");
+    }
+
+    #[test]
+    fn tokens_strip_trailing_punctuation() {
+        let c = extract_tokens("config.toml. src/main.rs; [README.md] (src/components).");
+        assert_eq!(
+            c,
+            vec!["config.toml", "src/main.rs", "README.md", "src/components"]
+        );
     }
 
     #[test]

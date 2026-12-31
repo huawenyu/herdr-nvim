@@ -41,6 +41,20 @@ fn temp_dir() -> Result<PathBuf> {
     Ok(dir)
 }
 
+pub(crate) fn ensure_executable(path: &Path) -> Result<()> {
+    if !path.is_file() {
+        bail!("script {} does not exist", path.display());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if fs::metadata(path)?.permissions().mode() & 0o111 == 0 {
+            bail!("script {} is not executable", path.display());
+        }
+    }
+    Ok(())
+}
+
 fn resolve_script(host: &Host) -> Result<PathBuf> {
     let path = match &host.cfg.shell_script {
         Some(script) => PathBuf::from(script),
@@ -48,16 +62,7 @@ fn resolve_script(host: &Host) -> Result<PathBuf> {
             .context("cannot locate the plugin root for the default shell script")?
             .join("scripts/herdr-nvim-shell-popup-default.sh"),
     };
-    if !path.is_file() {
-        bail!("shell popup script {} does not exist", path.display());
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if fs::metadata(&path)?.permissions().mode() & 0o111 == 0 {
-            bail!("shell popup script {} is not executable", path.display());
-        }
-    }
+    ensure_executable(&path)?;
     Ok(path)
 }
 
@@ -147,22 +152,24 @@ fn pane_metadata(host: &Host, pane: &str, cwd: &str) -> Vec<(String, String)> {
     ]
 }
 
-/// Herdr action: run the configured script in a popup shell and paste its
-/// stdout into the focused pane.
-pub fn shell_popup() -> Result<i32> {
-    let host = Host::new()?;
-    let pane = host
-        .ctx
-        .pane_id
-        .clone()
-        .context("no focused pane for shell popup")?;
-    let cwd = host.ctx.resolve_cwd(&host.herdr);
-    let input = host
-        .herdr
-        .pane_read(&pane, "visible", host.cfg.shell_capture_lines)?;
-    let script = resolve_script(&host)?;
-    let shell = resolve_shell(&host)?;
+pub(crate) enum PopupOutcome {
+    Cancelled,
+    Empty,
+    Text(String),
+}
 
+/// Run a script in the shared popup shell and return its stdout.
+///
+/// The script sees `input` on stdin and writes the text to paste on stdout.
+/// Cancellation and empty output are normal picker outcomes.
+pub(crate) fn run_popup(
+    host: &Host,
+    pane: &str,
+    cwd: &Path,
+    input: &str,
+    script: &Path,
+) -> Result<PopupOutcome> {
+    let shell = resolve_shell(host)?;
     let dir = temp_dir()?;
     let input_path = dir.join("input");
     let result_path = dir.join("result");
@@ -197,7 +204,7 @@ pub fn shell_popup() -> Result<i32> {
             serde_json::to_string(&shell)?,
         ),
     ];
-    envs.extend(pane_metadata(&host, &pane, &cwd));
+    envs.extend(pane_metadata(host, pane, &cwd));
     if let Err(err) =
         host.herdr
             .plugin_popup_open(&plugin_id(), "shell-popup", &envs, true, Some(&cwd))
@@ -225,8 +232,7 @@ pub fn shell_popup() -> Result<i32> {
         // fzf exits 130 on Esc/Ctrl-C and 1 with no match; both are normal
         // picker cancellations, not failures worth a Herdr toast.
         if status == 130 || (status == 1 && detail.is_empty()) {
-            println!("shell popup cancelled");
-            return Ok(0);
+            return Ok(PopupOutcome::Cancelled);
         }
         if detail.is_empty() {
             bail!("shell popup script exited with status {status}");
@@ -236,11 +242,35 @@ pub fn shell_popup() -> Result<i32> {
 
     let text = result.trim_end_matches(['\r', '\n']);
     if text.is_empty() {
-        println!("shell popup returned no text");
-        return Ok(0);
+        Ok(PopupOutcome::Empty)
+    } else {
+        Ok(PopupOutcome::Text(text.to_string()))
     }
-    host.herdr.pane_send_input(&pane, Some(text), &[])?;
-    println!("inserted shell popup result into {pane}");
+}
+
+/// Herdr action: run the configured script in a popup shell and paste its
+/// stdout into the focused pane.
+pub fn shell_popup() -> Result<i32> {
+    let host = Host::new()?;
+    let pane = host
+        .ctx
+        .pane_id
+        .clone()
+        .context("no focused pane for shell popup")?;
+    let cwd = host.ctx.resolve_cwd(&host.herdr);
+    let input = host
+        .herdr
+        .pane_read(&pane, "visible", host.cfg.shell_capture_lines)?;
+    let script = resolve_script(&host)?;
+
+    match run_popup(&host, &pane, &cwd, &input, &script)? {
+        PopupOutcome::Text(text) => {
+            host.herdr.pane_send_input(&pane, Some(&text), &[])?;
+            println!("inserted shell popup result into {pane}");
+        }
+        PopupOutcome::Empty => println!("shell popup returned no text"),
+        PopupOutcome::Cancelled => println!("shell popup cancelled"),
+    }
     Ok(0)
 }
 

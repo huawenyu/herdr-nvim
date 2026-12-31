@@ -22,6 +22,11 @@ const BINDINGS: &[(&str, &str, &str)] = &[
         "herdr-nvim.pick-file",
         "open file from agent output",
     ),
+    (
+        "prefix+shift+f",
+        "herdr-nvim.pick-path",
+        "insert path from tab panes",
+    ),
 ];
 
 fn config_toml() -> Option<PathBuf> {

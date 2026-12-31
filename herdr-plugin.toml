@@ -70,6 +70,13 @@ contexts = ["pane"]
 command = ["./target/release/herdr-nvim", "shell-popup"]
 
 [[actions]]
+id = "pick-path"
+title = "Insert path from tab panes"
+description = "Fuzzy-pick file/dir paths mentioned in any pane of this tab (existing or not) and insert them into the focused pane."
+contexts = ["pane"]
+command = ["./target/release/herdr-nvim", "pick-path"]
+
+[[actions]]
 id = "popup"
 title = "Open Neovim popup"
 description = "Open this tab's Neovim in a modal popup, attached to the same per-tab daemon as the sidebar."

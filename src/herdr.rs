@@ -320,6 +320,21 @@ impl Herdr {
             .map(|_| ())
     }
 
+    /// Every pane in `tab_id` (from `pane list`).
+    pub fn panes_in_tab(&self, tab_id: &str) -> Result<Vec<PaneInfo>> {
+        let result = self.rpc("pane.list", json!({}))?;
+        let panes = result
+            .get("panes")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        panes
+            .into_iter()
+            .filter(|p| p.get("tab_id").and_then(Value::as_str) == Some(tab_id))
+            .map(|p| serde_json::from_value(p).context("cannot parse pane info"))
+            .collect()
+    }
+
     /// First pane id of a tab (from `pane list`).
     pub fn any_pane_in_tab(&self, tab_id: &str) -> Result<Option<String>> {
         let result = self.rpc("pane.list", json!({}))?;

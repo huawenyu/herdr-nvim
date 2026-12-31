@@ -340,6 +340,23 @@ Bind it in Herdr's `config.toml`: >toml
     description = "run a script in a popup shell"
 <
 
+                                                       *herdr-nvim-pick-path*
+The `pick-path` action collects path-shaped tokens from the visible text of
+every pane in the current tab — URLs, files or directories (existing or not),
+bare filenames, and `:line[:col]` suffixes — and opens them in fzf. Prose,
+version numbers, and word pairs are filtered out. Tab marks multiple
+selections; the selected paths are inserted space-separated at the invoking
+pane's cursor. It reuses the shell-popup popup and requires fzf.
+
+Bind it in Herdr's `config.toml`: >toml
+
+    [[keys.command]]
+    key = "prefix+shift+f"
+    type = "plugin_action"
+    command = "herdr-nvim.pick-path"
+    description = "insert path from tab panes"
+<
+
                                                      *herdr-nvim-animations*
 The sidebar UI is a remote client: every animation frame is a full grid redraw
 over the socket. Cursor and scroll animation plugins are noticeably smoother

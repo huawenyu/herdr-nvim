@@ -270,10 +270,12 @@ step "setup-keys binds, is idempotent, and never steals a bound key"
 # Isolated XDG_CONFIG_HOME: this must never touch the real Herdr config.
 KEYS="$TMP/keyhome"
 FIRST_RUN=$(env XDG_CONFIG_HOME="$KEYS" HERDR_SOCKET_PATH="$SOCK" "$BIN" setup-keys)
-echo "$FIRST_RUN" | grep -q 'bound prefix+e, prefix+f' || fail "setup-keys did not bind: $FIRST_RUN"
+echo "$FIRST_RUN" | grep -q 'bound prefix+e, prefix+f, prefix+shift+f' || fail "setup-keys did not bind: $FIRST_RUN"
 KEYFILE="$KEYS/herdr/config.toml"
 grep -q 'command = "herdr-nvim.toggle"' "$KEYFILE" || fail "toggle binding missing"
 grep -q 'command = "herdr-nvim.pick-file"' "$KEYFILE" || fail "pick-file binding missing"
+grep -q 'command = "herdr-nvim.pick-path"' "$KEYFILE" || fail "pick-path binding missing"
+grep -q 'key = "prefix+shift+f"' "$KEYFILE" || fail "pick-path key binding missing"
 grep -q 'type = "plugin_action"' "$KEYFILE" || fail "binding is not a plugin_action"
 AGAIN=$(env XDG_CONFIG_HOME="$KEYS" HERDR_SOCKET_PATH="$SOCK" "$BIN" setup-keys)
 echo "$AGAIN" | grep -q 'nothing to bind' || fail "setup-keys was not idempotent: $AGAIN"

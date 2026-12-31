@@ -5,6 +5,7 @@
 //! * `toggle` / `open` / `close` / `edit` — actions that manage the per-tab sidebar
 //! * `popup`                              — open the tab's Neovim in a modal popup
 //! * `shell-popup`                        — run a script in a popup shell
+//! * `pick-path`                          — insert paths from this tab's panes
 //! * `sidebar`                            — the pane command that attaches a UI client
 //! * `event` / `startup` / `gc`           — daemon lifecycle (tabs closing, restarts)
 //! * `ask` / `send` / `agents` / `title`    — called by the Lua plugin
@@ -23,6 +24,7 @@ mod gitscan;
 mod herdr;
 mod layout;
 mod msgpack;
+mod pathpick;
 mod pick;
 mod send;
 mod sessions;
@@ -43,6 +45,7 @@ const UI_COMMANDS: &[&str] = &[
     "popup",
     "shell-popup",
     "shell-popup-pane",
+    "pick-path",
     "edit",
     "pick-file",
     "capture",
@@ -84,6 +87,7 @@ fn run(args: &[String]) -> Result<i32> {
         "popup" => sidebar::popup(),
         "shell-popup" => shell::shell_popup(),
         "shell-popup-pane" => shell::shell_popup_pane(),
+        "pick-path" => pathpick::pick_path(),
         "edit" => edit::edit(rest),
         "pick-file" => pick::pick_file(rest),
         "capture" => capture::capture(rest),
@@ -128,6 +132,8 @@ Sidebar (herdr actions):
   shell-popup         Run a script in a popup shell; its stdout is pasted
                       into the focused pane (see HERDR_NVIM_SHELL_SCRIPT)
   shell-popup-pane    Pane entrypoint for shell-popup
+  pick-path           Fuzzy-pick path(s) mentioned in this tab's panes and
+                      insert them into the focused pane
   edit <file[:line[:col]]> [--no-focus]
                       Open a file in this tab's sidebar (from any pane)
   pick-file [--popup] [--json] [--target T]

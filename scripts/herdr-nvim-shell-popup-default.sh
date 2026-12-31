@@ -37,12 +37,21 @@ case "${HERDR_NVIM_PANE_AGENT:-}" in
       }
     ')
     text=$(printf '%s' "$text" | awk '{$1=$1; print}')
-    case "$text" in
-      /*) text=${text#/} ;;
-    esac
     if [ -n "$text" ]; then
-      tag=$(printf '%s\n' "$text" | awk '{print $1; exit}')
-      query=$(printf '%s\n' "$text" | awk '{$1=""; sub(/^[[:space:]]+/, ""); print; exit}')
+      case "$text" in
+        /*)
+          # A Claude Code skill invocation: the popup is an argument picker,
+          # so pass only the skill name. The rest is argument-hint ghost text
+          # or typed args; Navi owns the tail.
+          text=${text#/}
+          tag=$(printf '%s\n' "$text" | awk '{print $1; exit}')
+          query=
+          ;;
+        *)
+          tag=$(printf '%s\n' "$text" | awk '{print $1; exit}')
+          query=$(printf '%s\n' "$text" | awk '{$1=""; sub(/^[[:space:]]+/, ""); print; exit}')
+          ;;
+      esac
     fi
     ;;
 esac

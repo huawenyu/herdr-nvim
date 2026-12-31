@@ -39,7 +39,7 @@ $RULE
 ❯$NBSP/me-cmd-navi --history tmux
 $RULE
 ")
-[ "$args" = "--print --tag-rules=me-cmd-navi --query --history tmux" ] \
+[ "$args" = "--print --tag-rules=me-cmd-navi" ] \
   || fail "Claude skill with args: $args"
 
 args=$(run claude claude "out
@@ -55,7 +55,7 @@ $RULE
 ❯$NBSP/me-doc --option
 $RULE
 ")
-[ "$args" = "--print --tag-rules=me-doc --query --option" ] \
+[ "$args" = "--print --tag-rules=me-doc" ] \
   || fail "Claude skill with option-like arg: $args"
 
 args=$(run claude claude "out
@@ -65,6 +65,22 @@ $RULE
 ")
 [ "$args" = "--print --tag-rules=me-doc" ] \
   || fail "Claude skill with empty query: $args"
+
+args=$(run claude claude "out
+$RULE
+❯$NBSP/me-env [list|check|add|remove|install|update|uninstall|help] [group|item] [--all] [area-or-path]
+$RULE
+")
+[ "$args" = "--print --tag-rules=me-env" ] \
+  || fail "Claude skill with argument-hint: $args"
+
+args=$(run claude claude "out
+$RULE
+❯$NBSP/me-env [list|check|add|remove|install|update|uninstall|help] [group|item] [--all] [area-or-path] check herdr
+$RULE
+")
+[ "$args" = "--print --tag-rules=me-env" ] \
+  || fail "Claude skill with argument-hint and typed args: $args"
 
 args=$(run "" zsh "out
 git commit -m msg

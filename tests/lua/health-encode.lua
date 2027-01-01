@@ -4,6 +4,10 @@ local json = bridge.encode({ code = "caf\xe9 bad", ok = true })
 check(type(json) == "string" and json:find("ok"), "encode failed on invalid utf-8")
 
 vim.cmd("silent checkhealth herdr-nvim")
+-- Neovim 0.13 runs :checkhealth asynchronously; wait for the finished report.
+vim.wait(2000, function()
+  return not vim.bo[0].modifiable
+end)
 local lines = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
 
 -- With no binary anywhere -- a fresh CI checkout has no target/ at all --

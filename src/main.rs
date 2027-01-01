@@ -31,6 +31,7 @@ mod sessions;
 mod setup;
 mod shell;
 mod sidebar;
+mod skills;
 mod state;
 mod tail;
 

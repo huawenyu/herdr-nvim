@@ -30,6 +30,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Navi output could run into a Claude skill name.** The default shell-popup
+  script now prefixes Navi's stdout with one space when the captured Claude
+  input is non-empty and does not end in whitespace. `/skill` + `args` becomes
+  `/skill args`, not `/skillargs`; an existing trailing space is not
+  duplicated, and empty input keeps the old generic path.
 - **Claude Code skill names reached navi with the prompt's non-breaking
   space.** Claude Code separates the `❯` prompt arrow from the input with
   U+00A0, which POSIX `[[:space:]]` does not match, so the leading `/` survived
@@ -75,6 +80,21 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **An exact-`/` Claude Code skill picker in `shell-popup`.** When the captured
+  Claude input is just `/` with no trailing whitespace, the default script
+  opens fzf over invocable skills and completes the slash to `/<skill> `.
+  Rows carry `[user]`, `[project]`, or `[plugin]` source tags. Discovery covers
+  `$CLAUDE_CONFIG_DIR`, `~/.claude`, `~/.claude-*`, hidden home directories
+  containing a `claude` child, project `.claude/skills` up to the repository
+  root, and enabled plugin installs from `plugins/installed_plugins.json`
+  (filtered by `settings.json` `enabledPlugins` when present, with
+  project-scoped installs limited to their recorded project directory).
+  `user-invocable: false`, disabled plugins, `skillOverrides: off`, and
+  reserved non-plugin names are excluded. The list reaches custom popup
+  scripts as newline-separated `name<TAB>source` records in
+  `HERDR_NVIM_SKILLS`. Missing fzf, an empty skill list, cancellation, and
+  empty selection are silent no-ops; empty input, `/ `, partial names, and
+  complete `/skill` keep their existing paths.
 - `:checkhealth herdr-nvim` now has a **keymaps** section: it names every
   default that lost its key, what holds it, and what the key was for, plus the
   buffer-local shadowing it cannot see at setup time. The bug above survived

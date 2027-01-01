@@ -305,16 +305,43 @@ The `shell-popup` action opens the focused pane's shell in a modal popup.
 It passes the pane's recent visible lines to a script on stdin and pastes the
 script's stdout back at the pane's cursor. The default script turns the text
 into a navi tag and query: the first word becomes `--tag-rules`, the rest
-becomes `--query`. On a Claude Code pane it reads the input between the last
-two horizontal rules, normalizes the non-breaking space after the prompt
-arrow, strips a leading `/` from a skill invocation, and uses that text
-directly. On a shell pane it uses the last two words of the last non-empty
+becomes `--query`.
+
+On a Claude Code pane the script reads the input between the last two
+horizontal rules and normalizes the non-breaking space after the prompt arrow.
+When that input is exactly `/` with no trailing whitespace, the popup becomes
+an fzf skill selector. Rows show the invocable name and a `[user]`,
+`[project]`, or `[plugin]` source tag. User/profile skills come from
+`skills/<name>/SKILL.md` under `$CLAUDE_CONFIG_DIR`, `~/.claude`,
+`~/.claude-*`, and hidden home directories that contain a `claude` child;
+project skills come from `.claude/skills` in the pane cwd and each parent up
+to the repository root; plugin skills come from enabled installs in each
+profile's `plugins/installed_plugins.json`, filtered by `settings.json`
+`enabledPlugins` when that map exists. Project-scoped plugin installs apply
+only to their recorded project directory. Skills marked
+`user-invocable: false`, disabled plugins, `skillOverrides` entries set to
+`off`, and reserved non-plugin names are excluded.
+
+Selecting a row completes the slash to `/<skill> ` and closes the popup: type
+arguments directly, or invoke `shell-popup` again on the completed `/skill` to
+use Navi. Empty input, `/ `, partial names, and complete `/skill` input keep
+their existing paths. Missing fzf, an empty skill list, cancellation, and an
+empty selection paste nothing and show no error. The skill picker requires
+fzf; the generic line picker and Navi path keep their fallbacks.
+
+For any other non-empty Claude input, the script strips a leading `/` from a
+skill invocation and uses the first word as the Navi tag. When the captured
+input does not end in whitespace, Navi's output gets one leading space, so
+`/skill` + `args` becomes `/skill args`; an existing trailing space is not
+duplicated. On a shell pane it uses the last two words of the last non-empty
 line. Other panes pick a line in fzf (newest first); if fzf or navi is
 unavailable it falls back to the last non-empty line or prints the text.
 
 Custom scripts also get `HERDR_NVIM_PANE_ID`, `HERDR_NVIM_PANE_CWD`,
-`HERDR_NVIM_PANE_TITLE`, `HERDR_NVIM_PANE_AGENT`, and
-`HERDR_NVIM_PANE_PROCESS` in their environment.
+`HERDR_NVIM_PANE_TITLE`, `HERDR_NVIM_PANE_AGENT`, `HERDR_NVIM_PANE_PROCESS`,
+and `HERDR_NVIM_SKILLS` in their environment. `HERDR_NVIM_SKILLS` is the
+newline-separated `name<TAB>source` skill list described above, sorted by
+name; `source` is `user`, `project`, or `plugin`.
 
 `HERDR_NVIM_SHELL_SCRIPT` replaces the default with any executable. The
 script receives the captured lines on stdin and writes the text to paste on

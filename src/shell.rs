@@ -169,6 +169,18 @@ pub(crate) fn run_popup(
     input: &str,
     script: &Path,
 ) -> Result<PopupOutcome> {
+    run_popup_with_env(host, pane, cwd, input, script, &[])
+}
+
+/// `run_popup` with extra environment entries for the popup script.
+pub(crate) fn run_popup_with_env(
+    host: &Host,
+    pane: &str,
+    cwd: &Path,
+    input: &str,
+    script: &Path,
+    extra_env: &[(String, String)],
+) -> Result<PopupOutcome> {
     let shell = resolve_shell(host)?;
     let dir = temp_dir()?;
     let input_path = dir.join("input");
@@ -204,6 +216,7 @@ pub(crate) fn run_popup(
             serde_json::to_string(&shell)?,
         ),
     ];
+    envs.extend(extra_env.iter().cloned());
     envs.extend(pane_metadata(host, pane, &cwd));
     if let Err(err) =
         host.herdr
@@ -262,8 +275,12 @@ pub fn shell_popup() -> Result<i32> {
         .herdr
         .pane_read(&pane, "visible", host.cfg.shell_capture_lines)?;
     let script = resolve_script(&host)?;
+    let skill_env = [(
+        "HERDR_NVIM_SKILLS".to_string(),
+        crate::skills::discover(&cwd),
+    )];
 
-    match run_popup(&host, &pane, &cwd, &input, &script)? {
+    match run_popup_with_env(&host, &pane, &cwd, &input, &script, &skill_env)? {
         PopupOutcome::Text(text) => {
             host.herdr.pane_send_input(&pane, Some(&text), &[])?;
             println!("inserted shell popup result into {pane}");

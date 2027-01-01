@@ -1,0 +1,9 @@
+# Template for ~/.zshrc.mini — minimal interactive zsh for herdr-nvim
+# shell-popup. Adjust the plugin manager and plugins to your setup.
+export ZSH="$HOME/.oh-my-zsh"
+ZSH_THEME=""
+DISABLE_AUTO_UPDATE=true
+DISABLE_UPDATE_PROMPT=true
+ZSH_DISABLE_COMPFIX=true
+plugins=()  # add your essential plugins, e.g. (zsh-local)
+source "$ZSH/oh-my-zsh.sh"

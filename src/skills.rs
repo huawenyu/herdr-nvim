@@ -1,8 +1,9 @@
 //! Read-only discovery of Claude Code skills for the shell popup.
 //!
 //! The popup runs outside the Claude pane's environment, so this module finds
-//! profile config roots itself. It returns sorted `name<TAB>source` records;
-//! the script decides how to present them.
+//! profile config roots itself. It returns sorted `name<TAB>source` records for
+//! custom scripts plus path-bearing records for the bundled picker; the script
+//! decides how to present them.
 
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -42,6 +43,12 @@ impl Source {
 struct Skill {
     name: String,
     source: Source,
+    skill_md: String,
+}
+
+pub(crate) struct Discovery {
+    pub(crate) list: String,
+    pub(crate) records: String,
 }
 
 #[derive(Default)]
@@ -50,9 +57,10 @@ struct Frontmatter {
     user_invocable: Option<bool>,
 }
 
-/// Discover invocable skills for the pane cwd as newline-separated
-/// `name<TAB>source` records.
-pub(crate) fn discover(cwd: &Path) -> String {
+/// Discover invocable skills for the pane cwd. `list` keeps the custom-script
+/// `name<TAB>source` contract; `records` adds the canonical SKILL.md path for
+/// the bundled picker's preview and author lookup.
+pub(crate) fn discover(cwd: &Path) -> Discovery {
     let home = env::var_os("HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
@@ -60,16 +68,28 @@ pub(crate) fn discover(cwd: &Path) -> String {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
     let skills = discover_with(home.as_deref(), config_dir.as_deref(), cwd);
-    let mut out = String::new();
+    format_discovery(skills)
+}
+
+fn format_discovery(skills: Vec<Skill>) -> Discovery {
+    let mut list = String::new();
+    let mut records = String::new();
     for skill in skills {
-        if !out.is_empty() {
-            out.push('\n');
+        if !list.is_empty() {
+            list.push('\n');
+            records.push('\n');
         }
-        out.push_str(&skill.name);
-        out.push('\t');
-        out.push_str(skill.source.as_str());
+        list.push_str(&skill.name);
+        list.push('\t');
+        list.push_str(skill.source.as_str());
+
+        records.push_str(&skill.name);
+        records.push('\t');
+        records.push_str(skill.source.as_str());
+        records.push('\t');
+        records.push_str(&skill.skill_md);
     }
-    out
+    Discovery { list, records }
 }
 
 fn discover_with(home: Option<&Path>, config_dir: Option<&Path>, cwd: &Path) -> Vec<Skill> {
@@ -206,7 +226,16 @@ fn load_skill(path: &Path, fallback: &str, source: Source, plugin: Option<&str>)
     if source != Source::Plugin && is_reserved(&name) {
         return None;
     }
-    Some(Skill { name, source })
+    let skill_md = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let skill_md = skill_md.to_str()?;
+    if skill_md.contains(['\t', '\n', '\r']) {
+        return None;
+    }
+    Some(Skill {
+        name,
+        source,
+        skill_md: skill_md.to_string(),
+    })
 }
 
 fn parse_frontmatter(text: &str) -> Frontmatter {
@@ -562,6 +591,39 @@ mod tests {
                 ("work-skill".to_string(), "user".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn discovery_formats_legacy_list_and_path_records() {
+        let discovery = format_discovery(vec![
+            Skill {
+                name: "alpha".to_string(),
+                source: Source::User,
+                skill_md: "/tmp/alpha/SKILL.md".to_string(),
+            },
+            Skill {
+                name: "beta".to_string(),
+                source: Source::Plugin,
+                skill_md: "/tmp/beta/SKILL.md".to_string(),
+            },
+        ]);
+        assert_eq!(discovery.list, "alpha\tuser\nbeta\tplugin");
+        assert_eq!(
+            discovery.records,
+            "alpha\tuser\t/tmp/alpha/SKILL.md\nbeta\tplugin\t/tmp/beta/SKILL.md"
+        );
+    }
+
+    #[test]
+    fn skill_records_use_canonical_skill_md_paths() {
+        let temp = TempDir::new("canonical-path");
+        let home = temp.path().join("home");
+        let root = home.join(".claude");
+        user_skill(&root, "alpha", "---\nname: alpha\n---\n");
+        let skills = discover_with(Some(&home), None, temp.path());
+        let expected = fs::canonicalize(root.join("skills/alpha/SKILL.md")).unwrap();
+        assert_eq!(skills.len(), 1);
+        assert_eq!(skills[0].skill_md, expected.to_string_lossy());
     }
 
     #[test]

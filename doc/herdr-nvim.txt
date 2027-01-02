@@ -311,7 +311,10 @@ On a Claude Code pane the script reads the input between the last two
 horizontal rules and normalizes the non-breaking space after the prompt arrow.
 When that input is exactly `/` with no trailing whitespace, the popup becomes
 an fzf skill selector. Rows show the invocable name and a `[user]`,
-`[project]`, or `[plugin]` source tag. User/profile skills come from
+`[project]`, or `[plugin]` source tag. When the me-env skill-knowledge index is
+available, rows also show an author column, and fzf searches name, source, and
+author. The preview pane shows `Author: <name|unknown>` followed by the
+SKILL.md body without its frontmatter. User/profile skills come from
 `skills/<name>/SKILL.md` under `$CLAUDE_CONFIG_DIR`, `~/.claude`,
 `~/.claude-*`, and hidden home directories that contain a `claude` child;
 project skills come from `.claude/skills` in the pane cwd and each parent up
@@ -329,6 +332,13 @@ their existing paths. Missing fzf, an empty skill list, cancellation, and an
 empty selection paste nothing and show no error. The skill picker requires
 fzf; the generic line picker and Navi path keep their fallbacks.
 
+Author metadata comes only from `~/.claude/skill-knowledge.json`, a symlink
+that the `me-env` skill maintains to its generated
+`catalog/skill-knowledge.json`. Build it with
+`python3 -I ~/.claude-share/skills/me-env/catalog/skill_knowledge.py`; the
+picker never runs Python. If jq or the index is unavailable, author search is
+disabled but the SKILL.md preview still works from the discovered path.
+
 For any other non-empty Claude input, the script strips a leading `/` from a
 skill invocation and uses the first word as the Navi tag. When the captured
 input does not end in whitespace, Navi's output gets one leading space, so
@@ -341,7 +351,9 @@ Custom scripts also get `HERDR_NVIM_PANE_ID`, `HERDR_NVIM_PANE_CWD`,
 `HERDR_NVIM_PANE_TITLE`, `HERDR_NVIM_PANE_AGENT`, `HERDR_NVIM_PANE_PROCESS`,
 and `HERDR_NVIM_SKILLS` in their environment. `HERDR_NVIM_SKILLS` is the
 newline-separated `name<TAB>source` skill list described above, sorted by
-name; `source` is `user`, `project`, or `plugin`.
+name; `source` is `user`, `project`, or `plugin`. The bundled script also
+receives `HERDR_NVIM_SKILL_RECORDS`, whose `name<TAB>source<TAB>skill_md`
+records supply the preview path without changing the custom-script contract.
 
 `HERDR_NVIM_SHELL_SCRIPT` replaces the default with any executable. The
 script receives the captured lines on stdin and writes the text to paste on

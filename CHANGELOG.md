@@ -80,6 +80,18 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Author search and a SKILL.md preview for the exact-`/` skill picker.**
+  Rows now show a searchable author column when the me-env skill-knowledge
+  index is available, and the fzf preview prints `Author: <name|unknown>` plus
+  the SKILL.md body without frontmatter. me-env builds
+  `~/.claude-share/skills/me-env/catalog/skill-knowledge.json` and maintains
+  the `~/.claude/skill-knowledge.json` symlink; herdr-nvim reads only that
+  symlink with jq and never runs the Python builder. Author resolution is
+  frontmatter `metadata.author` (or top-level `author`), then the owner from
+  `~/.agents/.skill-lock.json`, then `unknown`. The bundled script receives
+  canonical SKILL.md paths in the new `HERDR_NVIM_SKILL_RECORDS`; the existing
+  `HERDR_NVIM_SKILLS` custom-script contract is unchanged. Missing jq/index
+  disables author search but keeps the preview.
 - **An exact-`/` Claude Code skill picker in `shell-popup`.** When the captured
   Claude input is just `/` with no trailing whitespace, the default script
   opens fzf over invocable skills and completes the slash to `/<skill> `.

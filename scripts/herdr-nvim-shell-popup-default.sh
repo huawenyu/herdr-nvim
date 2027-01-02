@@ -60,13 +60,75 @@ case "${HERDR_NVIM_PANE_AGENT:-}" in
     # `/ ` and complete/partial skill names keep their existing paths.
     if [ "$text" = "/" ] && [ "$ended_ws" -eq 0 ]; then
       command -v fzf >/dev/null 2>&1 || exit 0
-      [ -n "${HERDR_NVIM_SKILLS:-}" ] || exit 0
-      skills=$(printf '%s\n' "$HERDR_NVIM_SKILLS" | awk -F '\t' '
-        NF >= 2 { printf "%s\t[%s]\n", $1, $2 }
-      ')
+      [ -n "${HERDR_NVIM_SKILL_RECORDS:-}${HERDR_NVIM_SKILLS:-}" ] || exit 0
+
+      case $0 in
+        */*) preview_dir=${0%/*} ;;
+        *) preview_dir=. ;;
+      esac
+      preview_script=$(CDPATH= cd -P "$preview_dir" 2>/dev/null && pwd)/herdr-nvim-skill-preview.sh
+      if [ -x "$preview_script" ]; then
+        export HERDR_NVIM_SKILL_PREVIEW_SCRIPT="$preview_script"
+      else
+        preview_script=
+      fi
+      knowledge=${HOME:+$HOME/.claude/skill-knowledge.json}
+      has_path=0
+      has_author=0
+
+      if [ -n "${HERDR_NVIM_SKILL_RECORDS:-}" ]; then
+        has_path=1
+        if [ -n "$knowledge" ] && [ -r "$knowledge" ] \
+          && command -v jq >/dev/null 2>&1; then
+          if skills=$(jq -r --arg records "$HERDR_NVIM_SKILL_RECORDS" '
+            . as $root
+            | def author_for($path):
+                (first($root.skills[]? | select(.skill_md == $path)) // {}) as $entry
+                | ($entry.author // "") as $author
+                | if $author == "" then "unknown" else $author end;
+            $records
+            | split("\n")[]
+            | select(length > 0)
+            | split("\t") as $fields
+            | select($fields | length >= 3)
+            | [$fields[0], "[" + $fields[1] + "]", author_for($fields[2]), $fields[2]]
+            | @tsv
+          ' "$knowledge"); then
+            has_author=1
+          else
+            skills=
+          fi
+        fi
+        if [ "$has_author" -eq 0 ]; then
+          skills=$(printf '%s\n' "$HERDR_NVIM_SKILL_RECORDS" | awk -F '\t' '
+            NF >= 3 { printf "%s\t[%s]\t%s\n", $1, $2, $3 }
+          ')
+        fi
+      else
+        skills=$(printf '%s\n' "${HERDR_NVIM_SKILLS:-}" | awk -F '\t' '
+          NF >= 2 { printf "%s\t[%s]\n", $1, $2 }
+        ')
+      fi
+
       [ -n "$skills" ] || exit 0
-      selection=$(printf '%s\n' "$skills" | fzf --delimiter='	' \
-        --with-nth=1,2 --prompt='Skills > ' --no-multi) || exit 0
+      if [ "$has_author" -eq 1 ]; then
+        set -- --delimiter='	' --with-nth=1,2,3 --nth=1,2,3 \
+          --prompt='Skills > ' --no-multi
+      elif [ "$has_path" -eq 1 ]; then
+        set -- --delimiter='	' --with-nth=1,2 --nth=1,2 \
+          --prompt='Skills > ' --no-multi
+      else
+        set -- --delimiter='	' --with-nth=1,2 --prompt='Skills > ' --no-multi
+      fi
+      if [ "$has_path" -eq 1 ] && [ -n "$preview_script" ]; then
+        if [ "$has_author" -eq 1 ]; then
+          set -- "$@" --preview 'sh "$HERDR_NVIM_SKILL_PREVIEW_SCRIPT" {3} {4}'
+        else
+          set -- "$@" --preview 'sh "$HERDR_NVIM_SKILL_PREVIEW_SCRIPT" unknown {3}'
+        fi
+        set -- "$@" --preview-window=right,60%,wrap
+      fi
+      selection=$(printf '%s\n' "$skills" | fzf "$@") || exit 0
       [ -n "$selection" ] || exit 0
       name=${selection%%	*}
       [ -n "$name" ] || exit 0

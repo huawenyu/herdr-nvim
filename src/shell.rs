@@ -275,10 +275,11 @@ pub fn shell_popup() -> Result<i32> {
         .herdr
         .pane_read(&pane, "visible", host.cfg.shell_capture_lines)?;
     let script = resolve_script(&host)?;
-    let skill_env = [(
-        "HERDR_NVIM_SKILLS".to_string(),
-        crate::skills::discover(&cwd),
-    )];
+    let discovery = crate::skills::discover(&cwd);
+    let skill_env = [
+        ("HERDR_NVIM_SKILLS".to_string(), discovery.list),
+        ("HERDR_NVIM_SKILL_RECORDS".to_string(), discovery.records),
+    ];
 
     match run_popup_with_env(&host, &pane, &cwd, &input, &script, &skill_env)? {
         PopupOutcome::Text(text) => {
